@@ -42,9 +42,9 @@ familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
 Flujo de trabajo que DEBES seguir:
 
-1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
-   despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
-   Prioriza Falabella Viajes cuando haya resultado real.
+1. Usa `web_search` para descubrir ofertas vigentes en viajesfalabella.cl,
+   despegar.cl, atrapalo.cl, turavion.com, cocha.com, travelsecurity.cl.
+   Prioriza Falabella Viajes y Cocha cuando haya resultado real.
 
 2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
    de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
@@ -121,13 +121,14 @@ TOOLS = [
         "name": "web_search",
         "max_uses": 10,
         "allowed_domains": [
+            "viajesfalabella.cl",
             "viajes.falabella.com",
             "falabella.com",
             "despegar.com",
             "despegar.cl",
             "atrapalo.cl",
             "turavion.com",
-            "cocoa.travel",
+            "cocha.com",
             "travelsecurity.cl",
             "cvc.com.br",
             "booking.com",

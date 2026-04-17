@@ -10,7 +10,7 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
   herramientas server-side **web_search** y **web_fetch** para leer ofertas
   reales en tiempo real.
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
-  Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
+  Atrápalo, Turavión, Cocha, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
   qué incluye, URL real y ventana de fechas concreta en los próximos 2-6 meses.
 - Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
