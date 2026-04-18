@@ -38,9 +38,22 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+### Flags CLI
+
+```bash
+python agente_viajes.py --duracion 4 --adultos 2 --ninos 9,14 \
+    --origen "Santiago de Chile" --destinos Brasil,Argentina \
+    --presupuesto 3500000 --json
+```
+
+- `--duracion N` — días del paquete (default 4).
+- `--adultos N` y `--ninos 9,14` — composición del grupo.
+- `--origen` / `--destinos` — ciudad origen y destinos prioritarios.
+- `--presupuesto` — tope total familia en CLP (opcional).
+- `--json` — salida estructurada (lista `top` con precio, fechas, URL).
+
 ## Ajustes
 
-- **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
 - **Dominios permitidos para búsqueda**: editar `allowed_domains` en la lista de
   `tools` (web_search).
 - **Profundidad de búsqueda**: subir `max_uses` de `web_search` (cuesta más

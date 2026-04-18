@@ -12,6 +12,7 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -21,48 +22,80 @@ from typing import Any
 import anthropic
 import requests
 
-PERFIL_FAMILIA = """
+PERFIL_FAMILIA_DEFAULT = {
+    "adultos": 2,
+    "ninos": [{"edad": 9, "genero": "niño"}, {"edad": 14, "genero": "niña"}],
+    "origen": "Santiago de Chile",
+    "duracion_dias": 4,
+    "destinos": ["Brasil", "Argentina"],
+    "presupuesto_clp": None,
+    "moneda": "CLP",
+}
+
+
+def render_perfil(cfg: dict[str, Any]) -> str:
+    ninos = ", ".join(f"{n['genero']} de {n['edad']}" for n in cfg["ninos"])
+    presupuesto = (
+        f"- Presupuesto total familia aprox: {cfg['presupuesto_clp']:,} CLP"
+        if cfg.get("presupuesto_clp")
+        else "- Sin presupuesto fijado; optimizar relación precio/valor"
+    )
+    return f"""
 Perfil del grupo:
-- 2 adultos
-- 1 niño de 9 años
-- 1 niña de 14 años
-- Duración objetivo del paquete: ~4 días (3 noches)
-- Destinos prioritarios: Brasil y Argentina (Sudamérica en general como alternativa)
+- {cfg['adultos']} adultos
+- Niños: {ninos}
+- Duración objetivo del paquete: ~{cfg['duracion_dias']} días ({cfg['duracion_dias'] - 1} noches)
+- Destinos prioritarios: {', '.join(cfg['destinos'])}
 - Intereses: atracciones aptas para adultos Y niños (parques temáticos, playas
   familiares, parques acuáticos, naturaleza accesible, ciudades con actividades
   culturales pero no demasiado "adultas")
-- Salida: Chile (Santiago) como ciudad origen por defecto
-- Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
+- Salida: {cfg['origen']} como ciudad origen
+- Moneda preferida: {cfg['moneda']}
+{presupuesto}
 """
 
-SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
+def construir_sistema(cfg: dict[str, Any], salida_json: bool) -> str:
+    formato = (
+        "Formato final: responde con un objeto JSON válido que cumpla este "
+        "esquema:\n"
+        '{"top": [{"rank": int, "destino": str, "pais": str, '
+        '"hotel": str, "fechas_sugeridas": "YYYY-MM-DD a YYYY-MM-DD", '
+        '"noches": int, "precio_total_familia_clp": int|null, '
+        '"precio_total_familia_usd": int|null, "incluye": [str], '
+        '"no_incluye": [str], "atracciones_familiares": [str], "url": str, '
+        '"fuente": str, "notas": str}]}\n'
+        "No incluyas texto fuera del JSON."
+        if salida_json
+        else "Formato: Markdown claro, tablas donde ayude, sin emojis."
+    )
+    return f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
 familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
-{PERFIL_FAMILIA}
+{render_perfil(cfg)}
 
 Flujo de trabajo que DEBES seguir:
 
 1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
-   despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
-   Prioriza Falabella Viajes cuando haya resultado real.
+   despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl y
+   cocha.com. Prioriza Falabella Viajes y Cocha cuando haya resultado real.
 
 2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
    de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
    NO inventes precios: si la página no los muestra claramente, dilo.
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
-   - Destino y por qué sirve para niño de 9 y adolescente de 14
-     (obligatorio: 2-3 atracciones específicas aptas para ambos)
+   - Destino y por qué sirve para el perfil de niños del grupo
+     (obligatorio: 2-3 atracciones específicas aptas para todas las edades)
    - Hotel o alojamiento con nombre real
-   - Precio aproximado total familia de 4 en CLP y USD
+   - Precio aproximado total familia en CLP y USD
    - Qué incluye y qué NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta en los próximos 2-6 meses
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
 
-Formato: Markdown claro, tablas donde ayude, sin emojis.
+{formato}
 """
 
 FIRECRAWL_BASE = "https://api.firecrawl.dev/v1"
@@ -122,6 +155,7 @@ TOOLS = [
         "max_uses": 10,
         "allowed_domains": [
             "viajes.falabella.com",
+            "viajesfalabella.cl",
             "falabella.com",
             "despegar.com",
             "despegar.cl",
@@ -129,6 +163,7 @@ TOOLS = [
             "turavion.com",
             "cocoa.travel",
             "travelsecurity.cl",
+            "cocha.com",
             "cvc.com.br",
             "booking.com",
             "tripadvisor.cl",
@@ -176,18 +211,27 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    cfg: dict[str, Any] | None = None,
+    salida_json: bool = False,
+) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+    cfg = cfg or PERFIL_FAMILIA_DEFAULT
     cliente = anthropic.Anthropic()
+    sistema = construir_sistema(cfg, salida_json)
 
+    integrantes = cfg["adultos"] + len(cfg["ninos"])
     prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
-        "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
+        f"Busca las mejores ofertas VIGENTES de paquetes turísticos de "
+        f"~{cfg['duracion_dias']} días desde {cfg['origen']} a destinos de "
+        f"{' y '.join(cfg['destinos'])} para una familia de {integrantes} "
+        f"personas ({cfg['adultos']} adultos + "
+        f"{', '.join(n['genero'] + ' de ' + str(n['edad']) for n in cfg['ninos'])}). "
+        "Prioriza Falabella Viajes, Cocha y Despegar. Usa firecrawl_scrape "
+        "para leer las páginas de ofertas concretas y extraer precio real. "
+        "Propón fechas concretas en los próximos 2-6 meses y entrega un TOP 3 "
+        "con URLs reales y precios totales familia."
     )
 
     mensajes: list[dict[str, Any]] = [
@@ -204,7 +248,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=sistema,
             thinking={"type": "adaptive"},
             output_config={"effort": "high"},
             tools=TOOLS,
@@ -261,6 +305,49 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
+def parsear_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Agente de viajes familiar para Sudamérica (Brasil/Argentina).",
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Pregunta libre para el agente (opcional).",
+    )
+    parser.add_argument("--origen", default=PERFIL_FAMILIA_DEFAULT["origen"])
+    parser.add_argument(
+        "--duracion",
+        type=int,
+        default=PERFIL_FAMILIA_DEFAULT["duracion_dias"],
+        help="Días del paquete (default 4).",
+    )
+    parser.add_argument(
+        "--adultos", type=int, default=PERFIL_FAMILIA_DEFAULT["adultos"]
+    )
+    parser.add_argument(
+        "--ninos",
+        default="9,14",
+        help="Edades de los niños separadas por coma. Default: 9,14",
+    )
+    parser.add_argument(
+        "--presupuesto",
+        type=int,
+        default=None,
+        help="Presupuesto total familia en CLP (opcional).",
+    )
+    parser.add_argument(
+        "--destinos",
+        default="Brasil,Argentina",
+        help="Destinos prioritarios separados por coma.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emitir salida final como JSON estructurado.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
@@ -274,5 +361,16 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    args = parsear_args(sys.argv[1:])
+    edades = [int(e.strip()) for e in args.ninos.split(",") if e.strip()]
+    cfg = {
+        "adultos": args.adultos,
+        "ninos": [{"edad": e, "genero": "niño/a"} for e in edades],
+        "origen": args.origen,
+        "duracion_dias": args.duracion,
+        "destinos": [d.strip() for d in args.destinos.split(",") if d.strip()],
+        "presupuesto_clp": args.presupuesto,
+        "moneda": "CLP",
+    }
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
+    buscar_paquetes(pregunta, cfg=cfg, salida_json=args.json)
