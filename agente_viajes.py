@@ -4,7 +4,8 @@ Agente de Viajes — Sudamérica para familias.
 Combina:
 - Claude (claude-opus-4-7) con pensamiento adaptativo.
 - web_search de Anthropic (descubrimiento de ofertas).
-- Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- web_fetch de Anthropic (lectura directa de páginas de ofertas).
+- Firecrawl como fallback opcional si web_fetch es bloqueado por la página.
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
 TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
@@ -42,12 +43,13 @@ familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
 Flujo de trabajo que DEBES seguir:
 
-1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
-   despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
-   Prioriza Falabella Viajes cuando haya resultado real.
+1. Usa `web_search` para descubrir ofertas vigentes en viajesfalabella.cl,
+   despegar.cl, atrapalo.cl, cocha.com, turavion.com, travelsecurity.cl.
+   Prioriza Viajes Falabella cuando haya resultado real.
 
-2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
-   de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
+2. Para CADA candidato prometedor, intenta primero `web_fetch` con la URL
+   exacta de la oferta. Si web_fetch es bloqueado (403/robots) o la página
+   es muy dinámica, usa `firecrawl_scrape` como fallback.
    NO inventes precios: si la página no los muestra claramente, dilo.
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
@@ -115,33 +117,44 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
     }
 
 
+ALLOWED_DOMAINS = [
+    "viajesfalabella.cl",
+    "viajes.falabella.com",
+    "falabella.com",
+    "despegar.com",
+    "despegar.cl",
+    "atrapalo.cl",
+    "turavion.com",
+    "cocha.com",
+    "travelsecurity.cl",
+    "cvc.com.br",
+    "tudestino.cl",
+    "booking.com",
+    "tripadvisor.cl",
+    "tripadvisor.com",
+]
+
 TOOLS = [
     {
         "type": "web_search_20260209",
         "name": "web_search",
         "max_uses": 10,
-        "allowed_domains": [
-            "viajes.falabella.com",
-            "falabella.com",
-            "despegar.com",
-            "despegar.cl",
-            "atrapalo.cl",
-            "turavion.com",
-            "cocoa.travel",
-            "travelsecurity.cl",
-            "cvc.com.br",
-            "booking.com",
-            "tripadvisor.cl",
-            "tripadvisor.com",
-        ],
+        "allowed_domains": ALLOWED_DOMAINS,
+    },
+    {
+        "type": "web_fetch_20250910",
+        "name": "web_fetch",
+        "max_uses": 15,
+        "allowed_domains": ALLOWED_DOMAINS,
+        "max_content_tokens": 8000,
     },
     {
         "name": "firecrawl_scrape",
         "description": (
-            "Extrae el contenido principal de una URL como markdown limpio "
-            "usando Firecrawl. Úsalo para leer páginas de ofertas concretas "
-            "(Falabella Viajes, Despegar, etc.) y sacar precio, fechas, "
-            "hotel y qué incluye. Devuelve markdown truncado a 15k chars."
+            "Fallback para cuando web_fetch devuelve 403, timeout o no logra "
+            "extraer precios por JS dinámico. Extrae el contenido principal "
+            "de una URL como markdown limpio usando Firecrawl. Requiere "
+            "FIRECRAWL_API_KEY. Devuelve markdown truncado a 15k chars."
         ),
         "input_schema": {
             "type": "object",
@@ -220,8 +233,12 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
                 )
             elif bloque.type == "server_tool_use":
-                consulta = bloque.input.get("query", bloque.input)
-                print(f"\n[web_search: {consulta}]")
+                if bloque.name == "web_search":
+                    consulta = bloque.input.get("query", bloque.input)
+                    print(f"\n[web_search: {consulta}]")
+                elif bloque.name == "web_fetch":
+                    url_fetch = bloque.input.get("url", "")
+                    print(f"\n[web_fetch: {url_fetch}]")
 
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
@@ -270,7 +287,8 @@ if __name__ == "__main__":
     if not os.getenv("FIRECRAWL_API_KEY"):
         print(
             "Aviso: FIRECRAWL_API_KEY no está en el entorno. El agente seguirá "
-            "funcionando pero firecrawl_scrape fallará en cada llamada.",
+            "funcionando con web_fetch como método principal; firecrawl_scrape "
+            "fallará si el modelo lo invoca como fallback.",
             file=sys.stderr,
         )
 
