@@ -125,6 +125,7 @@ TOOLS = [
             "falabella.com",
             "despegar.com",
             "despegar.cl",
+            "latamtravel-chile.despegar.cl",
             "atrapalo.cl",
             "turavion.com",
             "cocoa.travel",
@@ -176,9 +177,17 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    archivo_salida: str | None = None,
+) -> None:
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Si se entrega `archivo_salida`, escribe ahí la última respuesta de texto
+    del modelo en Markdown para que quede guardada.
+    """
     cliente = anthropic.Anthropic()
+    ultimo_texto: str = ""
 
     prompt_default = (
         "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
@@ -215,6 +224,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                if bloque.text.strip():
+                    ultimo_texto = bloque.text
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +240,10 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if archivo_salida and ultimo_texto:
+                with open(archivo_salida, "w", encoding="utf-8") as fh:
+                    fh.write(ultimo_texto)
+                print(f"[propuesta guardada en {archivo_salida}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -274,5 +289,16 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    args = sys.argv[1:]
+    archivo_salida: str | None = None
+    if "--guardar" in args:
+        idx = args.index("--guardar")
+        if idx + 1 < len(args):
+            archivo_salida = args[idx + 1]
+            del args[idx : idx + 2]
+        else:
+            print("Error: --guardar requiere un path.", file=sys.stderr)
+            sys.exit(1)
+
+    pregunta = " ".join(args) if args else None
+    buscar_paquetes(pregunta, archivo_salida=archivo_salida)

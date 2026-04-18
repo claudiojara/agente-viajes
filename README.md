@@ -38,6 +38,13 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+Guardar la propuesta final a un archivo Markdown con `--guardar`:
+
+```bash
+python agente_viajes.py --guardar propuesta.md
+python agente_viajes.py --guardar brasil.md "Solo Brasil, 4 días, salida junio"
+```
+
 ## Ajustes
 
 - **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
