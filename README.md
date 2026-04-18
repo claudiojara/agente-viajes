@@ -6,9 +6,10 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo
+  resumido** y **effort xhigh** (sweet spot para agentes en 4.7), más la
+  herramienta server-side **web_search** y el MCP-like **firecrawl_scrape**
+  para leer ofertas reales en tiempo real.
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,

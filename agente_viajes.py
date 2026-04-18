@@ -205,8 +205,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
             model="claude-opus-4-7",
             max_tokens=16000,
             system=SISTEMA,
-            thinking={"type": "adaptive"},
-            output_config={"effort": "high"},
+            thinking={"type": "adaptive", "display": "summarized"},
+            output_config={"effort": "xhigh"},
             tools=TOOLS,
             messages=mensajes,
         )
@@ -215,6 +215,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+            elif bloque.type == "thinking" and getattr(bloque, "thinking", ""):
+                print(f"\n[pensando: {bloque.thinking[:300]}]")
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
