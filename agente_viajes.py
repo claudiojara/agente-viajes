@@ -16,6 +16,7 @@ import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -35,8 +36,10 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+FECHA_HOY = datetime.now().strftime("%Y-%m-%d")
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas. Hoy es {FECHA_HOY}.
 
 {PERFIL_FAMILIA}
 
@@ -161,7 +164,16 @@ TOOLS = [
             },
             "required": ["url"],
         },
+        "cache_control": {"type": "ephemeral"},
     },
+]
+
+SISTEMA_BLOCKS = [
+    {
+        "type": "text",
+        "text": SISTEMA,
+        "cache_control": {"type": "ephemeral"},
+    }
 ]
 
 
@@ -176,8 +188,26 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
+def guardar_reporte(texto: str) -> Path:
+    """Guarda el markdown final en disco con timestamp. Devuelve la ruta."""
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ruta = Path(f"propuesta_viajes_{ts}.md")
+    encabezado = (
+        f"# Propuesta de viaje familiar — Sudamérica\n\n"
+        f"_Generado {datetime.now().strftime('%Y-%m-%d %H:%M')} por `agente_viajes.py`_\n\n"
+        f"---\n\n"
+    )
+    ruta.write_text(encabezado + texto, encoding="utf-8")
+    return ruta
+
+
 def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Usa streaming (`messages.stream`) para mostrar texto y pensamiento en vivo,
+    prompt caching sobre system+tools para abaratar las iteraciones del loop,
+    y guarda el reporte final en un archivo markdown con timestamp.
+    """
     cliente = anthropic.Anthropic()
 
     prompt_default = (
@@ -196,42 +226,71 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
     iteracion = 0
     max_iteraciones = 15
+    cache_reads_totales = 0
+    cache_writes_totales = 0
 
     while iteracion < max_iteraciones:
         iteracion += 1
         print(f"\n{'=' * 70}\n[iteración {iteracion}]\n{'=' * 70}")
 
-        respuesta = cliente.messages.create(
+        with cliente.messages.stream(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
-            thinking={"type": "adaptive"},
+            system=SISTEMA_BLOCKS,
+            thinking={"type": "adaptive", "display": "summarized"},
             output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
+        ) as stream:
+            tipo_actual: str | None = None
+            for event in stream:
+                if event.type == "content_block_start":
+                    bloque = event.content_block
+                    tipo_actual = bloque.type
+                    if bloque.type == "thinking":
+                        print("\n\n[pensando] ", end="", flush=True)
+                    elif bloque.type == "text":
+                        print("\n\n[respuesta] ", end="", flush=True)
+                    elif bloque.type == "tool_use":
+                        print(f"\n\n[tool_use: {bloque.name}] ", end="", flush=True)
+                    elif bloque.type == "server_tool_use":
+                        print(f"\n\n[server_tool: {bloque.name}] ", end="", flush=True)
+                elif event.type == "content_block_delta":
+                    delta = event.delta
+                    if delta.type == "thinking_delta":
+                        print(delta.thinking, end="", flush=True)
+                    elif delta.type == "text_delta":
+                        print(delta.text, end="", flush=True)
+                    elif delta.type == "input_json_delta" and tipo_actual == "server_tool_use":
+                        print(delta.partial_json, end="", flush=True)
+                elif event.type == "content_block_stop":
+                    tipo_actual = None
+
+            respuesta = stream.get_final_message()
+
+        uso = respuesta.usage
+        cache_reads_totales += uso.cache_read_input_tokens or 0
+        cache_writes_totales += uso.cache_creation_input_tokens or 0
+        print(
+            f"\n\n[uso — in={uso.input_tokens} out={uso.output_tokens} "
+            f"cache_read={uso.cache_read_input_tokens or 0} "
+            f"cache_write={uso.cache_creation_input_tokens or 0}]"
         )
 
-        # Imprime lo generado en esta iteración
-        for bloque in respuesta.content:
-            if bloque.type == "text":
-                print(bloque.text)
-            elif bloque.type == "tool_use":
-                print(
-                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
-                )
-            elif bloque.type == "server_tool_use":
-                consulta = bloque.input.get("query", bloque.input)
-                print(f"\n[web_search: {consulta}]")
-
-        # Gate de salida
         if respuesta.stop_reason == "end_turn":
             print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
+                f"\n[fin — cache_reads_totales={cache_reads_totales} "
+                f"cache_writes_totales={cache_writes_totales}]"
             )
+            texto_final = "\n\n".join(
+                b.text for b in respuesta.content if b.type == "text"
+            )
+            if texto_final.strip():
+                ruta = guardar_reporte(texto_final)
+                print(f"[reporte guardado en {ruta.resolve()}]")
             return
 
-        # pause_turn: solo re-enviar sin añadir user message
+        # pause_turn: el server_tool pausó; re-enviar sin añadir user message
         if respuesta.stop_reason == "pause_turn":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             continue
@@ -254,7 +313,6 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 mensajes.append({"role": "user", "content": resultados})
             continue
 
-        # stop_reason inesperado
         print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]")
         return
 

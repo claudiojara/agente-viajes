@@ -7,3 +7,4 @@ venv/
 .env.local
 *.log
 .DS_Store
+propuesta_viajes_*.md
