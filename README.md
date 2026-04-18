@@ -6,9 +6,15 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y
+  **effort=high** para razonar sobre las ofertas.
+- Server tools de Anthropic: **web_search** para descubrir ofertas y
+  **web_fetch** para leer las páginas (sin API key externa).
+- Fallback client-side con **Firecrawl** para páginas JS-pesadas que web_fetch
+  no puede leer bien.
+- **Prompt caching** en cada iteración del loop agéntico: el `system` + `tools`
+  + mensajes previos se cachean, reduciendo el costo de input ~90% en las
+  iteraciones 2+ del bucle (que son la mayoría del gasto con muchos tool_use).
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
@@ -20,6 +26,7 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 ```bash
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."
+export FIRECRAWL_API_KEY="fc-..."  # opcional — solo para el fallback
 ```
 
 ## Uso

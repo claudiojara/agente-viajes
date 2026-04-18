@@ -4,7 +4,8 @@ Agente de Viajes — Sudamérica para familias.
 Combina:
 - Claude (claude-opus-4-7) con pensamiento adaptativo.
 - web_search de Anthropic (descubrimiento de ofertas).
-- Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- web_fetch de Anthropic (lectura de URLs concretas, sin API key).
+- Firecrawl como fallback cuando web_fetch no puede leer una página (JS-heavy).
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
 TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
@@ -35,8 +36,10 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+# NOTA: el `system` debe ser byte-idéntico entre requests para que el prompt
+# cache haga hit. Por eso la fecha NO va aquí — va en el primer user message.
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas.
 
 {PERFIL_FAMILIA}
 
@@ -46,9 +49,10 @@ Flujo de trabajo que DEBES seguir:
    despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
    Prioriza Falabella Viajes cuando haya resultado real.
 
-2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
-   de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
-   NO inventes precios: si la página no los muestra claramente, dilo.
+2. Para CADA candidato prometedor, lee la URL con `web_fetch` (preferido) o
+   `firecrawl_scrape` (fallback para páginas muy JS-pesadas) para obtener
+   precio, fechas y qué incluye. NO inventes precios: si la página no los
+   muestra claramente, dilo.
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
    - Destino y por qué sirve para niño de 9 y adolescente de 14
@@ -115,33 +119,43 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
     }
 
 
+ALLOWED_DOMAINS = [
+    "viajes.falabella.com",
+    "falabella.com",
+    "despegar.com",
+    "despegar.cl",
+    "atrapalo.cl",
+    "turavion.com",
+    "cocoa.travel",
+    "travelsecurity.cl",
+    "cvc.com.br",
+    "booking.com",
+    "tripadvisor.cl",
+    "tripadvisor.com",
+]
+
 TOOLS = [
     {
         "type": "web_search_20260209",
         "name": "web_search",
         "max_uses": 10,
-        "allowed_domains": [
-            "viajes.falabella.com",
-            "falabella.com",
-            "despegar.com",
-            "despegar.cl",
-            "atrapalo.cl",
-            "turavion.com",
-            "cocoa.travel",
-            "travelsecurity.cl",
-            "cvc.com.br",
-            "booking.com",
-            "tripadvisor.cl",
-            "tripadvisor.com",
-        ],
+        "allowed_domains": ALLOWED_DOMAINS,
+    },
+    {
+        "type": "web_fetch_20260209",
+        "name": "web_fetch",
+        "max_uses": 15,
+        "allowed_domains": ALLOWED_DOMAINS,
     },
     {
         "name": "firecrawl_scrape",
         "description": (
+            "FALLBACK cuando web_fetch falla o devuelve contenido vacío "
+            "(páginas JS-pesadas como algunos listados de Despegar). "
             "Extrae el contenido principal de una URL como markdown limpio "
-            "usando Firecrawl. Úsalo para leer páginas de ofertas concretas "
-            "(Falabella Viajes, Despegar, etc.) y sacar precio, fechas, "
-            "hotel y qué incluye. Devuelve markdown truncado a 15k chars."
+            "usando Firecrawl. Para lectura normal de URLs usa web_fetch "
+            "primero — es gratis y más rápido. Devuelve markdown truncado "
+            "a 15k chars."
         ),
         "input_schema": {
             "type": "object",
@@ -184,14 +198,19 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
         "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
         "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
+        "Viajes y competidores directos. Usa web_fetch (o firecrawl_scrape "
+        "como fallback) para leer las páginas de ofertas concretas y extraer "
+        "precio real. Propón fechas concretas en los próximos 2-6 meses y "
+        "entrega un TOP 3 con URLs reales y precios totales familia de 4."
+    )
+
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    contenido_inicial = (
+        f"[Fecha actual: {hoy}]\n\n{pregunta_usuario or prompt_default}"
     )
 
     mensajes: list[dict[str, Any]] = [
-        {"role": "user", "content": pregunta_usuario or prompt_default}
+        {"role": "user", "content": contenido_inicial}
     ]
 
     iteracion = 0
@@ -209,7 +228,20 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
             output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
+            # Cachea tools + system + mensajes previos en cada iteración.
+            # En loops largos con varios tool_use/tool_result esto puede
+            # ahorrar ~90% del costo de input en iteraciones 2+.
+            cache_control={"type": "ephemeral"},
         )
+
+        # Diagnóstico de cache hits/writes.
+        if iteracion == 1 or respuesta.usage.cache_read_input_tokens:
+            print(
+                f"[usage: in={respuesta.usage.input_tokens} "
+                f"cache_write={respuesta.usage.cache_creation_input_tokens} "
+                f"cache_read={respuesta.usage.cache_read_input_tokens} "
+                f"out={respuesta.usage.output_tokens}]"
+            )
 
         # Imprime lo generado en esta iteración
         for bloque in respuesta.content:
@@ -220,8 +252,12 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
                 )
             elif bloque.type == "server_tool_use":
-                consulta = bloque.input.get("query", bloque.input)
-                print(f"\n[web_search: {consulta}]")
+                if bloque.name == "web_search":
+                    print(f"\n[web_search: {bloque.input.get('query', '')}]")
+                elif bloque.type == "web_fetch" or bloque.name == "web_fetch":
+                    print(f"\n[web_fetch: {bloque.input.get('url', '')}]")
+                else:
+                    print(f"\n[{bloque.name}: {json.dumps(bloque.input)[:150]}]")
 
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
