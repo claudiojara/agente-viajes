@@ -2,7 +2,7 @@
 Agente de Viajes — Sudamérica para familias.
 
 Combina:
-- Claude (claude-opus-4-7) con pensamiento adaptativo.
+- Claude (claude-opus-4-7) con pensamiento adaptativo y prompt caching.
 - web_search de Anthropic (descubrimiento de ofertas).
 - Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
 
@@ -12,10 +12,12 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -176,7 +178,10 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    salida_markdown: Path | None = None,
+) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
 
@@ -194,6 +199,19 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         {"role": "user", "content": pregunta_usuario or prompt_default}
     ]
 
+    # Prompt caching: el system prompt + perfil + flujo no cambia entre
+    # iteraciones, así que lo marcamos como cacheable para pagar solo 1/10
+    # del costo en las lecturas subsiguientes.
+    system_bloque = [
+        {
+            "type": "text",
+            "text": SISTEMA,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+    texto_final: list[str] = []
+
     iteracion = 0
     max_iteraciones = 15
 
@@ -204,9 +222,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=system_bloque,
             thinking={"type": "adaptive"},
-            output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
         )
@@ -215,6 +232,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -225,10 +243,18 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
+            uso = respuesta.usage
+            cache_read = getattr(uso, "cache_read_input_tokens", 0) or 0
+            cache_write = getattr(uso, "cache_creation_input_tokens", 0) or 0
             print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
+                f"\n[fin — tokens in={uso.input_tokens} out={uso.output_tokens} "
+                f"cache_read={cache_read} cache_write={cache_write}]"
             )
+            if salida_markdown is not None and texto_final:
+                salida_markdown.write_text(
+                    "\n\n".join(texto_final), encoding="utf-8"
+                )
+                print(f"[markdown guardado en {salida_markdown}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -261,7 +287,23 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
-if __name__ == "__main__":
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Agente de viajes familiar Brasil/Argentina."
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Prompt opcional (si no se pasa, usa el default de familia CL).",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Guarda el texto final del agente en este archivo Markdown.",
+    )
+    args = parser.parse_args()
+
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
         print("  export ANTHROPIC_API_KEY='sk-ant-...'", file=sys.stderr)
@@ -274,5 +316,9 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
+    buscar_paquetes(pregunta, salida_markdown=args.out)
+
+
+if __name__ == "__main__":
+    main()

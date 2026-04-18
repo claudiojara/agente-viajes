@@ -6,9 +6,10 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y
+  **prompt caching** del system prompt para abaratar las iteraciones.
+- Combina **web_search** server-side de Anthropic (descubrimiento) con
+  **Firecrawl** (scrape estructurado de la oferta concreta).
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
@@ -37,6 +38,15 @@ python agente_viajes.py "Busca solo Brasil, salida en julio, presupuesto 2.5M CL
 python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
+
+Guardar el TOP 3 final en un archivo Markdown:
+
+```bash
+python agente_viajes.py --out propuestas_top3.md
+```
+
+Ver `propuestas_top3.md` para un ejemplo de salida ya curada (Florianópolis +
+Beto Carrero, Foz de Iguazú, Bariloche).
 
 ## Ajustes
 
