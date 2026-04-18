@@ -2,8 +2,8 @@
 Agente de Viajes — Sudamérica para familias.
 
 Combina:
-- Claude (claude-opus-4-7) con pensamiento adaptativo.
-- web_search de Anthropic (descubrimiento de ofertas).
+- Claude (claude-opus-4-7) con pensamiento adaptativo y prompt caching.
+- web_search de Anthropic (descubrimiento de ofertas en dominios permitidos).
 - Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
@@ -12,34 +12,62 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
 import requests
 
-PERFIL_FAMILIA = """
+PERFIL_FAMILIA_DEFAULT = {
+    "adultos": 2,
+    "ninos": [
+        {"edad": 9, "genero": "niño"},
+        {"edad": 14, "genero": "niña"},
+    ],
+    "duracion_dias": 4,
+    "origen": "Santiago, Chile",
+    "destinos_prioritarios": ["Brasil", "Argentina"],
+    "destinos_alternativos": ["Perú", "Uruguay", "Colombia"],
+    "intereses": [
+        "parques temáticos",
+        "playas familiares",
+        "parques acuáticos",
+        "naturaleza accesible",
+        "ciudades con actividades culturales aptas para niños",
+    ],
+    "moneda_comparacion": "CLP",
+    "mostrar_tambien": "USD",
+    "ventana_meses": "próximos 2-6 meses",
+}
+
+
+def render_perfil(perfil: dict[str, Any]) -> str:
+    ninos_txt = ", ".join(
+        f"{n['genero']} de {n['edad']} años" for n in perfil["ninos"]
+    )
+    return f"""
 Perfil del grupo:
-- 2 adultos
-- 1 niño de 9 años
-- 1 niña de 14 años
-- Duración objetivo del paquete: ~4 días (3 noches)
-- Destinos prioritarios: Brasil y Argentina (Sudamérica en general como alternativa)
-- Intereses: atracciones aptas para adultos Y niños (parques temáticos, playas
-  familiares, parques acuáticos, naturaleza accesible, ciudades con actividades
-  culturales pero no demasiado "adultas")
-- Salida: Chile (Santiago) como ciudad origen por defecto
-- Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
+- {perfil['adultos']} adultos
+- {ninos_txt}
+- Duración objetivo del paquete: ~{perfil['duracion_dias']} días ({perfil['duracion_dias'] - 1} noches)
+- Destinos prioritarios: {', '.join(perfil['destinos_prioritarios'])}
+- Destinos alternativos: {', '.join(perfil['destinos_alternativos'])}
+- Intereses: {', '.join(perfil['intereses'])}
+- Salida: {perfil['origen']}
+- Moneda preferida para comparar: {perfil['moneda_comparacion']} (mostrar también {perfil['mostrar_tambien']})
+- Ventana de fechas aceptable: {perfil['ventana_meses']}
 """
 
-SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
+
+def construir_sistema(perfil: dict[str, Any]) -> str:
+    return f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
 familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
-
-{PERFIL_FAMILIA}
-
+{render_perfil(perfil)}
 Flujo de trabajo que DEBES seguir:
 
 1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
@@ -51,13 +79,13 @@ Flujo de trabajo que DEBES seguir:
    NO inventes precios: si la página no los muestra claramente, dilo.
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
-   - Destino y por qué sirve para niño de 9 y adolescente de 14
+   - Destino y por qué sirve para el niño y la adolescente
      (obligatorio: 2-3 atracciones específicas aptas para ambos)
    - Hotel o alojamiento con nombre real
-   - Precio aproximado total familia de 4 en CLP y USD
+   - Precio aproximado total familia en {perfil['moneda_comparacion']} y {perfil['mostrar_tambien']}
    - Qué incluye y qué NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de ~{perfil['duracion_dias']} días en los {perfil['ventana_meses']}
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
@@ -65,16 +93,12 @@ de inventar. Mejor 2 opciones reales que 5 ficticias.
 Formato: Markdown claro, tablas donde ayude, sin emojis.
 """
 
+
 FIRECRAWL_BASE = "https://api.firecrawl.dev/v1"
 
 
 def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
-    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata.
-
-    Devuelve un dict con las claves: url, markdown, title, status. Si hay error
-    devuelve {"error": "..."} en vez de levantar excepción para que el modelo
-    pueda reaccionar.
-    """
+    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata."""
     api_key = os.getenv("FIRECRAWL_API_KEY")
     if not api_key:
         return {"error": "FIRECRAWL_API_KEY no configurada"}
@@ -102,8 +126,6 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
 
     data = resp.json().get("data", {})
     markdown = data.get("markdown", "")
-    # Trunca markdown gigante para no saturar el contexto (Firecrawl a veces
-    # devuelve >50k chars de menús/footer).
     if len(markdown) > 15000:
         markdown = markdown[:15000] + "\n\n[...contenido truncado...]"
 
@@ -166,7 +188,6 @@ TOOLS = [
 
 
 def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
-    """Despacha llamadas a herramientas client-side."""
     if nombre == "firecrawl_scrape":
         resultado = firecrawl_scrape(
             url=entrada["url"],
@@ -176,26 +197,52 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
+def cargar_perfil(ruta: str | None) -> dict[str, Any]:
+    if not ruta:
+        return PERFIL_FAMILIA_DEFAULT
+    texto = Path(ruta).read_text(encoding="utf-8")
+    data = json.loads(texto)
+    merged = {**PERFIL_FAMILIA_DEFAULT, **data}
+    return merged
+
+
+def buscar_paquetes(
+    pregunta_usuario: str | None,
+    perfil: dict[str, Any],
+    salida_md: str | None,
+    max_iteraciones: int,
+) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
+    sistema = construir_sistema(perfil)
 
     prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
-        "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
+        f"Busca las mejores ofertas VIGENTES de paquetes turísticos de "
+        f"~{perfil['duracion_dias']} días desde {perfil['origen']} a destinos de "
+        f"{' y '.join(perfil['destinos_prioritarios'])} para una familia de "
+        f"{perfil['adultos']} adultos + "
+        + " + ".join(f"{n['genero']} de {n['edad']}" for n in perfil["ninos"])
+        + ". Prioriza Falabella Viajes y competidores directos. Usa "
+        "firecrawl_scrape para leer las páginas de ofertas concretas y extraer "
+        "precio real. Propón fechas concretas en los "
+        f"{perfil['ventana_meses']} y entrega un TOP 3 con URLs reales y "
+        "precios totales familia."
     )
 
     mensajes: list[dict[str, Any]] = [
         {"role": "user", "content": pregunta_usuario or prompt_default}
     ]
 
+    sistema_cached = [
+        {
+            "type": "text",
+            "text": sistema,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+    texto_total: list[str] = []
     iteracion = 0
-    max_iteraciones = 15
 
     while iteracion < max_iteraciones:
         iteracion += 1
@@ -204,39 +251,44 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=sistema_cached,
             thinking={"type": "adaptive"},
             output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
         )
 
-        # Imprime lo generado en esta iteración
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_total.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
-                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
+                    f"\n[llamada tool: {bloque.name}("
+                    f"{json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
                 )
             elif bloque.type == "server_tool_use":
                 consulta = bloque.input.get("query", bloque.input)
                 print(f"\n[web_search: {consulta}]")
 
-        # Gate de salida
         if respuesta.stop_reason == "end_turn":
+            uso = respuesta.usage
             print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
+                f"\n[fin — tokens in={uso.input_tokens} out={uso.output_tokens}"
+                f" cache_read={getattr(uso, 'cache_read_input_tokens', 0)}"
+                f" cache_create={getattr(uso, 'cache_creation_input_tokens', 0)}]"
             )
+            if salida_md:
+                Path(salida_md).write_text(
+                    "\n\n".join(texto_total), encoding="utf-8"
+                )
+                print(f"[propuesta guardada en {salida_md}]")
             return
 
-        # pause_turn: solo re-enviar sin añadir user message
         if respuesta.stop_reason == "pause_turn":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             continue
 
-        # tool_use: ejecutar herramientas client-side y devolver resultados
         if respuesta.stop_reason == "tool_use":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             resultados = []
@@ -254,14 +306,37 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 mensajes.append({"role": "user", "content": resultados})
             continue
 
-        # stop_reason inesperado
         print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]")
         return
 
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
-if __name__ == "__main__":
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Agente de viajes familiar para Sudamérica"
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Pregunta/instrucción libre para el agente (opcional)",
+    )
+    parser.add_argument(
+        "--perfil",
+        help="Ruta a JSON con perfil familiar (sobreescribe defaults)",
+    )
+    parser.add_argument(
+        "--salida",
+        help="Ruta de archivo markdown donde guardar la propuesta final",
+    )
+    parser.add_argument(
+        "--max-iter",
+        type=int,
+        default=15,
+        help="Máximo de iteraciones del loop agéntico (default 15)",
+    )
+    args = parser.parse_args()
+
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
         print("  export ANTHROPIC_API_KEY='sk-ant-...'", file=sys.stderr)
@@ -274,5 +349,15 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    perfil = cargar_perfil(args.perfil)
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
+    buscar_paquetes(
+        pregunta_usuario=pregunta,
+        perfil=perfil,
+        salida_md=args.salida,
+        max_iteraciones=args.max_iter,
+    )
+
+
+if __name__ == "__main__":
+    main()

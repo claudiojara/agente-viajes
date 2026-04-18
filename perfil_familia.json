@@ -1,0 +1,23 @@
+{
+  "adultos": 2,
+  "ninos": [
+    {"edad": 9, "genero": "niño"},
+    {"edad": 14, "genero": "niña"}
+  ],
+  "duracion_dias": 4,
+  "origen": "Santiago, Chile",
+  "destinos_prioritarios": ["Brasil", "Argentina"],
+  "destinos_alternativos": ["Perú", "Uruguay"],
+  "intereses": [
+    "parques temáticos",
+    "playas familiares",
+    "parques acuáticos",
+    "naturaleza accesible",
+    "cataratas del Iguazú",
+    "Buenos Aires con niños",
+    "Río de Janeiro familiar"
+  ],
+  "moneda_comparacion": "CLP",
+  "mostrar_tambien": "USD",
+  "ventana_meses": "próximos 2-6 meses"
+}
