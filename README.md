@@ -7,8 +7,8 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 ## Qué hace
 
 - Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
+  herramientas server-side **web_search_20260209** y **web_fetch_20260209** para
+  leer ofertas reales en tiempo real (sin necesidad de scrapers externos).
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
@@ -16,6 +16,9 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 - Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
 
 ## Setup
+
+Solo necesitas una API key de Anthropic; `web_search` y `web_fetch` corren en
+la infraestructura de Anthropic, así que no hay scrapers ni proxys que instalar.
 
 ```bash
 pip install -r requirements.txt
