@@ -7,19 +7,24 @@ Combina:
 - Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
-TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
+TOP 3 con URL real, precio familia de 4, ventana de fechas concreta y guarda el
+informe (markdown + JSON estructurado) en ./reportes/.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import anthropic
 import requests
+
+HOY = date.today()
 
 PERFIL_FAMILIA = """
 Perfil del grupo:
@@ -35,10 +40,50 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+
+def ventanas_fechas(
+    desde: date = HOY,
+    meses_adelante: int = 6,
+    noches: int = 3,
+    limite: int = 8,
+) -> list[dict[str, str]]:
+    """Genera ventanas candidatas de ~4 días (noches+1) en los próximos N meses.
+
+    Favorece salidas jueves/viernes para aprovechar fin de semana largo y
+    evita fechas en los próximos 14 días (demasiado cerca para paquetes).
+    """
+    inicio = desde + timedelta(days=14)
+    fin = desde + timedelta(days=30 * meses_adelante)
+    ventanas: list[dict[str, str]] = []
+    cursor = inicio
+    while cursor <= fin and len(ventanas) < limite:
+        # Jueves=3, Viernes=4
+        if cursor.weekday() in (3, 4):
+            salida = cursor
+            regreso = cursor + timedelta(days=noches)
+            ventanas.append(
+                {
+                    "salida": salida.isoformat(),
+                    "regreso": regreso.isoformat(),
+                    "dia_semana_salida": salida.strftime("%A"),
+                    "duracion": f"{noches + 1} días / {noches} noches",
+                }
+            )
+            cursor += timedelta(days=14)  # una ventana cada 2 semanas
+        else:
+            cursor += timedelta(days=1)
+    return ventanas
+
+
+VENTANAS = ventanas_fechas()
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas. Hoy es {HOY.isoformat()}.
 
 {PERFIL_FAMILIA}
+
+Ventanas de fechas candidatas sugeridas (salidas jueves/viernes, 4 días / 3 noches):
+{json.dumps(VENTANAS, ensure_ascii=False, indent=2)}
 
 Flujo de trabajo que DEBES seguir:
 
@@ -50,14 +95,39 @@ Flujo de trabajo que DEBES seguir:
    de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
    NO inventes precios: si la página no los muestra claramente, dilo.
 
-3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
+3. Entrega finalmente un TOP 3 ranqueado. Para CADA opción incluye:
    - Destino y por qué sirve para niño de 9 y adolescente de 14
      (obligatorio: 2-3 atracciones específicas aptas para ambos)
    - Hotel o alojamiento con nombre real
    - Precio aproximado total familia de 4 en CLP y USD
    - Qué incluye y qué NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta elegida desde las candidatas de arriba
+     (o una equivalente con justificación si la oferta fija su propia fecha)
+   - Score familiar 1-10 con 1 línea de fundamento
+
+4. Al FINAL del mensaje, añade un bloque delimitado EXACTAMENTE así:
+
+```json-top3
+{{
+  "top3": [
+    {{
+      "destino": "...",
+      "pais": "...",
+      "hotel": "...",
+      "precio_total_clp": 0,
+      "precio_total_usd": 0,
+      "url": "https://...",
+      "salida": "YYYY-MM-DD",
+      "regreso": "YYYY-MM-DD",
+      "incluye": ["..."],
+      "no_incluye": ["..."],
+      "atracciones_familia": ["...", "...", "..."],
+      "score_familiar": 0
+    }}
+  ]
+}}
+```
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
@@ -176,6 +246,33 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
+def extraer_top3_json(texto: str) -> dict[str, Any] | None:
+    """Extrae el bloque ```json-top3 ... ``` del informe final."""
+    m = re.search(r"```json-top3\s*(\{.*?\})\s*```", texto, re.DOTALL)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return None
+
+
+def guardar_reporte(texto_md: str, top3: dict[str, Any] | None) -> Path:
+    """Persiste el informe en ./reportes/<timestamp>/."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = Path("reportes") / stamp
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "informe.md").write_text(texto_md, encoding="utf-8")
+    if top3 is not None:
+        (dest / "top3.json").write_text(
+            json.dumps(top3, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    (dest / "ventanas.json").write_text(
+        json.dumps(VENTANAS, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return dest
+
+
 def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
@@ -185,15 +282,17 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
         "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
         "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
+        "páginas de ofertas concretas y extraer precio real. Elige la ventana "
+        "de fechas desde las candidatas sugeridas en el system prompt y "
+        "entrega un TOP 3 con URLs reales, precios totales familia de 4 y el "
+        "bloque ```json-top3``` al final."
     )
 
     mensajes: list[dict[str, Any]] = [
         {"role": "user", "content": pregunta_usuario or prompt_default}
     ]
 
+    texto_final: list[str] = []
     iteracion = 0
     max_iteraciones = 15
 
@@ -215,6 +314,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +329,14 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            md = "\n\n".join(texto_final)
+            top3 = extraer_top3_json(md)
+            destino = guardar_reporte(md, top3)
+            print(f"[informe guardado en {destino}/]")
+            if top3 is None:
+                print(
+                    "[aviso: no se encontró bloque ```json-top3```; revisa informe.md]"
+                )
             return
 
         # pause_turn: solo re-enviar sin añadir user message
