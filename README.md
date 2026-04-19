@@ -6,20 +6,29 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y
+  `effort="high"`.
+- Herramientas server-side de Anthropic: **web_search** (descubre ofertas) y
+  **web_fetch** (lee las páginas concretas sin scraping extra).
+- **Firecrawl** queda como *fallback opcional* para páginas con JS pesado. Si
+  no configuras `FIRECRAWL_API_KEY`, el agente funciona igual usando solo
+  `web_fetch`.
 - Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
-- Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
-  qué incluye, URL real y ventana de fechas concreta en los próximos 2-6 meses.
-- Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
+- Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP y
+  USD, qué incluye, URL real y ventana de fechas concreta en los próximos 2-6
+  meses.
+- Justifica cada destino con atracciones específicas aptas para el niño de 9 y
+  la niña de 14.
+- Guarda la propuesta final en `propuesta_viaje.md`.
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."
+# opcional — solo si quieres el fallback de scraping
+export FIRECRAWL_API_KEY="fc-..."
 ```
 
 ## Uso
@@ -38,11 +47,15 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+El resultado queda también en `propuesta_viaje.md` en el directorio actual.
+
 ## Ajustes
 
 - **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
-- **Dominios permitidos para búsqueda**: editar `allowed_domains` en la lista de
-  `tools` (web_search).
-- **Profundidad de búsqueda**: subir `max_uses` de `web_search` (cuesta más
-  tokens) si quieres más iteraciones.
+- **Dominios permitidos**: editar `ALLOWED_DOMAINS` en `agente_viajes.py`
+  (aplica a `web_search` y `web_fetch`).
+- **Profundidad de búsqueda**: subir `max_uses` de `web_search` / `web_fetch`
+  si quieres más iteraciones (cuesta más tokens).
 - **Modelo**: bajar a `claude-sonnet-4-6` si quieres abaratar (≈60% del costo).
+- **Effort**: bajar a `"medium"` para respuesta más rápida; subir a `"xhigh"`
+  para investigación más profunda (solo Opus 4.7).
