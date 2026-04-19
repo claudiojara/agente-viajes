@@ -4,7 +4,8 @@ Agente de Viajes — Sudamérica para familias.
 Combina:
 - Claude (claude-opus-4-7) con pensamiento adaptativo.
 - web_search de Anthropic (descubrimiento de ofertas).
-- Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- web_fetch server-side de Anthropic (lectura directa de páginas, sin API key extra).
+- Firecrawl opcional (scrape estructurado cuando web_fetch no basta).
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
 TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
@@ -35,22 +36,58 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+URLS_SEMILLA = """
+URLs semilla (úsalas como punto de partida con `web_fetch`; cada listing tiene
+ofertas vigentes de paquetes desde Santiago a Brasil/Argentina):
+
+Viajes Falabella (prioridad):
+- https://www.viajesfalabella.cl/paquetes/rio/paquetes-a-rio+de+janeiro
+- https://www.viajesfalabella.cl/ofertas-viajes/rio-de-janeiro
+- https://www.viajesfalabella.cl/ofertas-viajes/brasil
+- https://www.viajesfalabella.cl/ofertas-viajes/argentina
+- https://www.viajesfalabella.cl/paquetes/bue/paquetes-a-buenos+aires
+- https://www.viajesfalabella.cl/paquetes/brc/paquetes-a-san+carlos+de+bariloche
+- https://www.viajesfalabella.cl/paquetes/pais/ar/paquetes-a-argentina
+- https://www.viajesfalabella.cl/ofertas-viajes/sudamerica
+- https://www.viajesfalabella.cl/travel-sale
+
+Cocha:
+- https://www.cocha.com/paquetes/regiones/paquetes-a-brasil
+- https://www.cocha.com/paquetes/rio
+- https://www.cocha.com/paquetes/buzios
+- https://www.cocha.com/paquetes/florianopolis
+- https://www.cocha.com/paquetes/foz-de-iguazu
+- https://www.cocha.com/paquetes/buenos-aires
+- https://www.cocha.com/paquetes/bariloche
+
+Travel Security:
+- https://www.travelsecurity.cl/paquetes
+- https://www.travelsecurity.cl/viajes-en-familia
+"""
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
 familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
 {PERFIL_FAMILIA}
 
+{URLS_SEMILLA}
+
 Flujo de trabajo que DEBES seguir:
 
-1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
-   despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
-   Prioriza Falabella Viajes cuando haya resultado real.
+1. Empieza llamando `web_fetch` sobre 3-5 URLs semilla (mezcla Brasil y
+   Argentina, prioriza Falabella + Cocha) para ver listados con precios CLP
+   reales y URLs de ofertas individuales.
 
-2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
-   de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
-   NO inventes precios: si la página no los muestra claramente, dilo.
+2. Para refinar o ampliar, usa `web_search` (dominios pre-aprobados) con
+   queries específicas: "Río paquete familia 4 días", "Bariloche nieve julio",
+   "Buenos Aires 3 noches 4 personas", etc.
 
-3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
+3. Para CADA candidato prometedor, llama `web_fetch` (o `firecrawl_scrape` si
+   está disponible) sobre la URL exacta de la oferta para extraer precio,
+   fechas, hotel y qué incluye. NO inventes precios: si la página no los
+   muestra claramente, dilo.
+
+4. Entrega finalmente un TOP 3 ranqueado, cada uno con:
    - Destino y por qué sirve para niño de 9 y adolescente de 14
      (obligatorio: 2-3 atracciones específicas aptas para ambos)
    - Hotel o alojamiento con nombre real
@@ -115,25 +152,36 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
     }
 
 
+DOMINIOS_AGENCIAS = [
+    "viajesfalabella.cl",
+    "viajes.falabella.com",
+    "falabella.com",
+    "cocha.com",
+    "despegar.com",
+    "despegar.cl",
+    "atrapalo.cl",
+    "turavion.com",
+    "cocoa.travel",
+    "travelsecurity.cl",
+    "cvc.com.br",
+    "booking.com",
+    "tripadvisor.cl",
+    "tripadvisor.com",
+]
+
 TOOLS = [
     {
         "type": "web_search_20260209",
         "name": "web_search",
         "max_uses": 10,
-        "allowed_domains": [
-            "viajes.falabella.com",
-            "falabella.com",
-            "despegar.com",
-            "despegar.cl",
-            "atrapalo.cl",
-            "turavion.com",
-            "cocoa.travel",
-            "travelsecurity.cl",
-            "cvc.com.br",
-            "booking.com",
-            "tripadvisor.cl",
-            "tripadvisor.com",
-        ],
+        "allowed_domains": DOMINIOS_AGENCIAS,
+    },
+    {
+        "type": "web_fetch_20250910",
+        "name": "web_fetch",
+        "max_uses": 15,
+        "allowed_domains": DOMINIOS_AGENCIAS,
+        "max_content_tokens": 20000,
     },
     {
         "name": "firecrawl_scrape",
@@ -220,8 +268,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
                 )
             elif bloque.type == "server_tool_use":
-                consulta = bloque.input.get("query", bloque.input)
-                print(f"\n[web_search: {consulta}]")
+                etiqueta = bloque.input.get("query") or bloque.input.get("url") or bloque.input
+                print(f"\n[{bloque.name}: {etiqueta}]")
 
         # Gate de salida
         if respuesta.stop_reason == "end_turn":

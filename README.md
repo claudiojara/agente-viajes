@@ -6,11 +6,18 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
-- Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
-  Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y tres
+  herramientas en cascada:
+  - **web_search** server-side: descubre ofertas vigentes en agencias.
+  - **web_fetch** server-side: lee la página de cada oferta (precio, fechas,
+    qué incluye) sin depender de servicios externos.
+  - **firecrawl_scrape** client-side opcional: fallback de scrape estructurado
+    cuando `web_fetch` no basta (requiere `FIRECRAWL_API_KEY`).
+- Restringe la búsqueda a dominios de agencias chilenas (Viajes Falabella,
+  Cocha, Despegar, Atrápalo, Turavión, Cocoa, Travel Security) más CVC y
+  portales de reseñas.
+- Trae URLs semilla con listings reales de Brasil/Argentina ya verificadas,
+  para que el agente no parta de cero en cada corrida.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
   qué incluye, URL real y ventana de fechas concreta en los próximos 2-6 meses.
 - Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
@@ -20,6 +27,8 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 ```bash
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."
+# Opcional, solo si quieres usar firecrawl_scrape como fallback:
+export FIRECRAWL_API_KEY="fc-..."
 ```
 
 ## Uso
