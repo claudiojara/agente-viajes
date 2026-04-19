@@ -2,12 +2,14 @@
 Agente de Viajes — Sudamérica para familias.
 
 Combina:
-- Claude (claude-opus-4-7) con pensamiento adaptativo.
-- web_search de Anthropic (descubrimiento de ofertas).
-- Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- Claude (claude-opus-4-7) con pensamiento adaptativo y `display: summarized`
+  para ver el razonamiento en consola.
+- web_search de Anthropic (descubrimiento de ofertas, dominios restringidos).
+- Firecrawl v1 (scrape estructurado de páginas concretas con precios/fechas).
 
-Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
-TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
+Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y entrega un
+TOP 3 con URL real, precio total familia de 4 y ventana de fechas concreta.
+Guarda el informe final en `propuesta_YYYYMMDD_HHMM.md`.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -35,8 +38,12 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+# Fecha estable a nivel proceso: se inyecta una sola vez para no invalidar el
+# prompt caching entre iteraciones del bucle agéntico.
+FECHA_HOY = datetime.now().strftime("%Y-%m-%d")
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas. Hoy es {FECHA_HOY}.
 
 {PERFIL_FAMILIA}
 
@@ -176,8 +183,12 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+def buscar_paquetes(pregunta_usuario: str | None = None) -> str:
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Devuelve el markdown final (la última respuesta del asistente) para poder
+    persistirlo en un archivo.
+    """
     cliente = anthropic.Anthropic()
 
     prompt_default = (
@@ -196,6 +207,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
     iteracion = 0
     max_iteraciones = 15
+    texto_final = ""
 
     while iteracion < max_iteraciones:
         iteracion += 1
@@ -204,34 +216,63 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
-            thinking={"type": "adaptive"},
+            # Cachea tools + system juntos: ahorra ~90% en cada iteración
+            # posterior del bucle agéntico (mismo prefijo, solo cambia messages).
+            system=[
+                {
+                    "type": "text",
+                    "text": SISTEMA,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            # Adaptive + summarized: Claude decide cuánto pensar y devuelve
+            # resúmenes visibles del razonamiento (default en 4.7 es "omitted").
+            thinking={"type": "adaptive", "display": "summarized"},
             output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
         )
 
-        # Imprime lo generado en esta iteración
+        bloques_texto_iter: list[str] = []
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                bloques_texto_iter.append(bloque.text)
+            elif bloque.type == "thinking":
+                if bloque.thinking:
+                    print(f"\n[thinking] {bloque.thinking}")
             elif bloque.type == "tool_use":
-                print(
-                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
-                )
+                entrada_str = json.dumps(bloque.input, ensure_ascii=False)[:150]
+                print(f"\n[tool: {bloque.name}({entrada_str})]")
             elif bloque.type == "server_tool_use":
                 consulta = bloque.input.get("query", bloque.input)
                 print(f"\n[web_search: {consulta}]")
 
+        # Reporte de uso de caché por iteración (debería ser >0 desde la 2da).
+        u = respuesta.usage
+        cache_read = getattr(u, "cache_read_input_tokens", 0) or 0
+        cache_write = getattr(u, "cache_creation_input_tokens", 0) or 0
+        print(
+            f"\n[usage in={u.input_tokens} out={u.output_tokens} "
+            f"cache_read={cache_read} cache_write={cache_write}]"
+        )
+
+        if bloques_texto_iter:
+            texto_final = "\n\n".join(bloques_texto_iter)
+
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
-            print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
-            )
-            return
+            print("\n[fin — respuesta completa]")
+            return texto_final
 
-        # pause_turn: solo re-enviar sin añadir user message
+        if respuesta.stop_reason == "max_tokens":
+            print(
+                "\n[advertencia: se alcanzó max_tokens — la respuesta puede "
+                "estar cortada. Sube max_tokens o usa streaming.]"
+            )
+            return texto_final
+
+        # pause_turn: re-enviar sin añadir user message (continúa solo)
         if respuesta.stop_reason == "pause_turn":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             continue
@@ -254,11 +295,19 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 mensajes.append({"role": "user", "content": resultados})
             continue
 
-        # stop_reason inesperado
         print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]")
-        return
+        return texto_final
 
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
+    return texto_final
+
+
+def guardar_informe(texto: str) -> Path:
+    """Guarda el markdown final con timestamp. Devuelve el path."""
+    nombre = f"propuesta_{datetime.now().strftime('%Y%m%d_%H%M')}.md"
+    path = Path(nombre)
+    path.write_text(texto, encoding="utf-8")
+    return path
 
 
 if __name__ == "__main__":
@@ -275,4 +324,10 @@ if __name__ == "__main__":
         )
 
     pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    markdown = buscar_paquetes(pregunta)
+
+    if markdown.strip():
+        archivo = guardar_informe(markdown)
+        print(f"\n[informe guardado en {archivo}]")
+    else:
+        print("\n[sin texto final para guardar]")
