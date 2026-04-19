@@ -176,8 +176,15 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    save_path: str | None = None,
+) -> None:
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Si `save_path` está definido, acumula el texto final (bloques `text` del
+    assistant) y lo escribe en ese archivo al terminar.
+    """
     cliente = anthropic.Anthropic()
 
     prompt_default = (
@@ -194,6 +201,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         {"role": "user", "content": pregunta_usuario or prompt_default}
     ]
 
+    texto_final: list[str] = []
     iteracion = 0
     max_iteraciones = 15
 
@@ -215,6 +223,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +238,10 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if save_path:
+                with open(save_path, "w", encoding="utf-8") as fh:
+                    fh.write("\n\n".join(texto_final))
+                print(f"[propuesta guardada en {save_path}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -274,5 +287,16 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    args = sys.argv[1:]
+    save_path: str | None = None
+    if "--save" in args:
+        idx = args.index("--save")
+        try:
+            save_path = args[idx + 1]
+        except IndexError:
+            print("Error: --save requiere un nombre de archivo.", file=sys.stderr)
+            sys.exit(1)
+        args = args[:idx] + args[idx + 2 :]
+
+    pregunta = " ".join(args) if args else None
+    buscar_paquetes(pregunta, save_path=save_path)

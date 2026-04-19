@@ -38,6 +38,19 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+Guardar la propuesta final en un archivo Markdown:
+
+```bash
+python agente_viajes.py --save propuesta.md "Busca Brasil y Argentina, 4 días"
+```
+
+## Propuesta lista para revisar
+
+Además del agente, el repo incluye `propuesta_familiar.md`, un informe
+pre-generado (19 abr 2026) con TOP 3 (Buenos Aires, Bariloche, Río de Janeiro),
+precios vigentes PP de Viajes Falabella, total familia 4, fechas sugeridas y
+atracciones específicas para niño de 9 y niña de 14.
+
 ## Ajustes
 
 - **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
