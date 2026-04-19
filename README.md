@@ -46,3 +46,22 @@ python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 - **Profundidad de búsqueda**: subir `max_uses` de `web_search` (cuesta más
   tokens) si quieres más iteraciones.
 - **Modelo**: bajar a `claude-sonnet-4-6` si quieres abaratar (≈60% del costo).
+
+## Integración con Claude Code
+
+El repo incluye:
+
+- `.claude/skills/travel-agent/SKILL.md` — skill invocable que documenta cómo
+  y cuándo correr el agente.
+- `.claude/commands/viajes.md` — slash command `/viajes [filtro]` que dispara
+  la búsqueda desde Claude Code.
+- `.mcp.json.example` — plantilla para habilitar Firecrawl MCP y Playwright MCP
+  (útil cuando Falabella bloquea scraping estático). Cópialo a `.mcp.json`:
+
+```bash
+cp .mcp.json.example .mcp.json
+export FIRECRAWL_API_KEY="fc-..."
+```
+
+Con Firecrawl MCP activo, Claude Code puede leer páginas de ofertas sin que
+`agente_viajes.py` llame a la API HTTP — útil para exploración interactiva.

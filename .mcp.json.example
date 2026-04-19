@@ -1,0 +1,17 @@
+{
+  "_comment": "Copia este archivo como .mcp.json y exporta FIRECRAWL_API_KEY antes de abrir Claude Code. El MCP de Firecrawl expone herramientas de scrape/crawl/search que el agente puede usar sin llamar a la API HTTP manualmente.",
+  "mcpServers": {
+    "firecrawl": {
+      "command": "npx",
+      "args": ["-y", "firecrawl-mcp"],
+      "env": {
+        "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}"
+      }
+    },
+    "playwright": {
+      "_comment": "Opcional: útil cuando una agencia bloquea scraping estático (Falabella a veces lo hace). Requiere Node 18+.",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"]
+    }
+  }
+}

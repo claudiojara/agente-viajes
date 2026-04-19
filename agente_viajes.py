@@ -24,13 +24,16 @@ import requests
 PERFIL_FAMILIA = """
 Perfil del grupo:
 - 2 adultos
-- 1 niño de 9 años
-- 1 niña de 14 años
+- 1 niño de 9 años  -> le gustan parques acuáticos/temáticos, playa con olas
+  suaves, animales, aventura ligera (tirolesa, kayak), Minecraft/dinosaurios.
+- 1 niña de 14 años -> le gusta fotografía, shopping, playas con onda teen,
+  parques temáticos grandes (montañas rusas), gastronomía, naturaleza fotogénica.
 - Duración objetivo del paquete: ~4 días (3 noches)
-- Destinos prioritarios: Brasil y Argentina (Sudamérica en general como alternativa)
-- Intereses: atracciones aptas para adultos Y niños (parques temáticos, playas
-  familiares, parques acuáticos, naturaleza accesible, ciudades con actividades
-  culturales pero no demasiado "adultas")
+- Destinos prioritarios: Brasil y Argentina (Sudamérica en general como alternativa).
+  Candidatos fuertes: Río de Janeiro, Buzios, Florianópolis, Porto de Galinhas,
+  Foz do Iguaçu, Beto Carrero World, Buenos Aires, Bariloche, Mendoza, Cataratas.
+- Intereses combinados: parques temáticos, playas familiares, parques acuáticos,
+  naturaleza accesible, shopping/gastronomía — evitar destinos demasiado adultos.
 - Salida: Chile (Santiago) como ciudad origen por defecto
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
@@ -52,12 +55,17 @@ Flujo de trabajo que DEBES seguir:
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
    - Destino y por qué sirve para niño de 9 y adolescente de 14
-     (obligatorio: 2-3 atracciones específicas aptas para ambos)
+     (obligatorio: al menos 1 atracción pensada para cada edad + 1 atracción
+     común para toda la familia, con nombre concreto)
    - Hotel o alojamiento con nombre real
    - Precio aproximado total familia de 4 en CLP y USD
-   - Qué incluye y qué NO incluye
+   - Qué incluye y qué NO incluye (vuelos, traslados, desayuno, asistencia)
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses, evitando
+     temporada de huracanes/lluvia extrema en el destino si aplica.
+
+4. Cierra con una tabla comparativa rápida (destino | precio fam4 | fechas |
+   URL) y una recomendación final argumentada.
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
