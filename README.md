@@ -6,20 +6,29 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ## Qué hace
 
-- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y las
-  herramientas server-side **web_search** y **web_fetch** para leer ofertas
-  reales en tiempo real.
-- Restringe la búsqueda a dominios de agencias chilenas (Falabella, Despegar,
-  Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
-- Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
-  qué incluye, URL real y ventana de fechas concreta en los próximos 2-6 meses.
-- Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
+- Usa la API de Claude (`claude-opus-4-7`) con **pensamiento adaptativo** y
+  **effort=high**.
+- Descubre ofertas con **web_search** (server-side de Anthropic) restringido a
+  dominios de agencias (Falabella, Despegar, Atrápalo, Turavión, Cocoa, Travel
+  Security, CVC, Booking, TripAdvisor).
+- Lee el contenido real de cada URL candidata con **web_fetch** (server-side,
+  sin claves extra). Si web_fetch falla o una página bloquea bots, usa
+  **Firecrawl** como fallback client-side (opcional).
+- Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en
+  CLP/USD, qué incluye, URL real y ventana de fechas concreta en los próximos
+  2-6 meses.
+- Justifica cada destino con atracciones aptas para el niño de 9 y la niña de
+  14.
+- **Streaming** para evitar timeouts en runs largos.
+- Guarda el informe final en `propuesta_viajes.md`.
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
 export ANTHROPIC_API_KEY="sk-ant-..."
+# Opcional (fallback cuando web_fetch no puede leer una URL):
+export FIRECRAWL_API_KEY="fc-..."
 ```
 
 ## Uso
@@ -38,11 +47,15 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+El informe final queda en `propuesta_viajes.md` junto al stdout.
+
 ## Ajustes
 
-- **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
-- **Dominios permitidos para búsqueda**: editar `allowed_domains` en la lista de
-  `tools` (web_search).
-- **Profundidad de búsqueda**: subir `max_uses` de `web_search` (cuesta más
-  tokens) si quieres más iteraciones.
-- **Modelo**: bajar a `claude-sonnet-4-6` si quieres abaratar (≈60% del costo).
+- **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en
+  `agente_viajes.py`.
+- **Dominios permitidos**: editar `ALLOWED_DOMAINS` (afecta tanto a
+  `web_search` como a `web_fetch`).
+- **Profundidad de búsqueda**: subir `max_uses` de `web_search` / `web_fetch`
+  si quieres más iteraciones (cuesta más tokens).
+- **Modelo**: bajar a `claude-sonnet-4-6` si quieres abaratar (≈60% del
+  costo).
