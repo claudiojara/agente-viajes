@@ -19,8 +19,16 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY="sk-ant-..."
+cp .env.example .env   # luego edita .env con tus claves
+set -a; source .env; set +a
 ```
+
+Claves requeridas:
+
+- `ANTHROPIC_API_KEY` (obligatoria) — habilita Claude + `web_search` server-side.
+- `FIRECRAWL_API_KEY` (opcional) — habilita `firecrawl_scrape` para leer páginas
+  concretas de ofertas con markdown limpio. Sin ella el agente igual funciona,
+  pero pierde precios extraídos directamente de Falabella/Despegar/Atrápalo.
 
 ## Uso
 
@@ -37,6 +45,19 @@ python agente_viajes.py "Busca solo Brasil, salida en julio, presupuesto 2.5M CL
 python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
+
+## Salida
+
+El agente imprime el TOP 3 en stdout. Para guardar la corrida como reporte
+versionado, redirige a `propuestas/`:
+
+```bash
+python agente_viajes.py > propuestas/$(date +%Y-%m-%d)-sudamerica-familia.md
+```
+
+En `propuestas/2026-04-19-sudamerica-familia.md` hay un ejemplo de salida real
+ejecutando el mismo flujo (web_search + lectura de listados de Falabella, COCHA,
+Despegar y Atrápalo) para la familia objetivo.
 
 ## Ajustes
 
