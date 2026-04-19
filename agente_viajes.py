@@ -176,8 +176,15 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    salida_md: str | None = "propuesta_viaje.md",
+) -> None:
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Si `salida_md` está seteado, acumula los bloques de texto finales y los
+    guarda como Markdown al terminar (útil para compartir el resultado).
+    """
     cliente = anthropic.Anthropic()
 
     prompt_default = (
@@ -194,6 +201,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         {"role": "user", "content": pregunta_usuario or prompt_default}
     ]
 
+    texto_final: list[str] = []
     iteracion = 0
     max_iteraciones = 15
 
@@ -215,6 +223,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +238,10 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if salida_md and texto_final:
+                with open(salida_md, "w", encoding="utf-8") as fh:
+                    fh.write("\n\n".join(texto_final))
+                print(f"[propuesta guardada en {salida_md}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
