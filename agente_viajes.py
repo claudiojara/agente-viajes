@@ -12,6 +12,7 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -35,10 +36,54 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
-SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
-{PERFIL_FAMILIA}
+def construir_sistema(presupuesto_max_clp: int | None, salida_json: bool) -> str:
+    hoy = datetime.now().strftime("%Y-%m-%d")
+    restriccion_presupuesto = (
+        f"\nPresupuesto MÁXIMO total familia de 4: CLP {presupuesto_max_clp:,}. "
+        "Descarta ofertas que superen claramente ese tope."
+        if presupuesto_max_clp
+        else ""
+    )
+
+    instruccion_formato = (
+        """
+Formato de salida FINAL (obligatorio): un único bloque ```json ... ``` con el
+siguiente esquema y nada más de prosa después:
+{
+  "generated_at": "YYYY-MM-DD",
+  "family": {"adults": 2, "children": [{"age": 9}, {"age": 14}]},
+  "top3": [
+    {
+      "rank": 1,
+      "destination": "Ciudad, País",
+      "hotel": "Nombre real del hotel",
+      "nights": 3,
+      "dates_window": "YYYY-MM-DD a YYYY-MM-DD",
+      "price_total_clp": 1234567,
+      "price_total_usd": 1234,
+      "includes": ["vuelos", "hotel", "traslados", "..."],
+      "excludes": ["..."],
+      "kid_friendly_highlights": ["atracción 1", "atracción 2"],
+      "source_url": "https://...",
+      "source_site": "viajes.falabella.com",
+      "confidence": "alta|media|baja",
+      "notes": "cualquier caveat relevante"
+    }
+  ],
+  "caveats": "texto libre con riesgos/limitaciones"
+}
+"""
+        if salida_json
+        else """
+Formato: Markdown claro, tablas donde ayude, sin emojis.
+"""
+    )
+
+    return f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
+familiares concretas. Hoy es {hoy}.
+
+{PERFIL_FAMILIA}{restriccion_presupuesto}
 
 Flujo de trabajo que DEBES seguir:
 
@@ -59,22 +104,17 @@ Flujo de trabajo que DEBES seguir:
    - URL real (obligatorio)
    - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
 
-Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
-de inventar. Mejor 2 opciones reales que 5 ficticias.
+Si una oferta está caducada o el precio no aparece, DILO explícitamente (campo
+"confidence": "baja") en vez de inventar. Mejor 2 opciones reales que 5
+ficticias.
+{instruccion_formato}"""
 
-Formato: Markdown claro, tablas donde ayude, sin emojis.
-"""
 
 FIRECRAWL_BASE = "https://api.firecrawl.dev/v1"
 
 
 def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
-    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata.
-
-    Devuelve un dict con las claves: url, markdown, title, status. Si hay error
-    devuelve {"error": "..."} en vez de levantar excepción para que el modelo
-    pueda reaccionar.
-    """
+    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata."""
     api_key = os.getenv("FIRECRAWL_API_KEY")
     if not api_key:
         return {"error": "FIRECRAWL_API_KEY no configurada"}
@@ -102,8 +142,6 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
 
     data = resp.json().get("data", {})
     markdown = data.get("markdown", "")
-    # Trunca markdown gigante para no saturar el contexto (Firecrawl a veces
-    # devuelve >50k chars de menús/footer).
     if len(markdown) > 15000:
         markdown = markdown[:15000] + "\n\n[...contenido truncado...]"
 
@@ -176,67 +214,91 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
+def construir_prompt_usuario(args: argparse.Namespace) -> str:
+    if args.pregunta:
+        return args.pregunta
+
+    partes = [
+        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
+        "desde Chile (Santiago) para una familia de 2 adultos + niño de 9 + "
+        "niña de 14. Prioriza Falabella Viajes y competidores directos. Usa "
+        "firecrawl_scrape para leer páginas concretas y extraer precio real. "
+        "Propón fechas concretas en los próximos 2-6 meses."
+    ]
+    if args.destino:
+        partes.append(f"Destino: {args.destino}.")
+    else:
+        partes.append("Destinos: Brasil y Argentina prioritarios.")
+    if args.mes:
+        partes.append(f"Preferencia de salida: {args.mes}.")
+    if args.presupuesto:
+        partes.append(
+            f"Presupuesto máximo total familia de 4: CLP {args.presupuesto:,}."
+        )
+    partes.append("Entrega un TOP 3 con URLs reales.")
+    return " ".join(partes)
+
+
+def buscar_paquetes(args: argparse.Namespace) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
 
-    prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
-        "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
-    )
-
+    sistema = construir_sistema(args.presupuesto, args.json)
     mensajes: list[dict[str, Any]] = [
-        {"role": "user", "content": pregunta_usuario or prompt_default}
+        {"role": "user", "content": construir_prompt_usuario(args)}
     ]
 
+    salida_final: list[str] = []
     iteracion = 0
-    max_iteraciones = 15
+    max_iteraciones = args.max_iteraciones
 
     while iteracion < max_iteraciones:
         iteracion += 1
-        print(f"\n{'=' * 70}\n[iteración {iteracion}]\n{'=' * 70}")
+        print(f"\n{'=' * 70}\n[iteración {iteracion}]\n{'=' * 70}",
+              file=sys.stderr)
 
         respuesta = cliente.messages.create(
-            model="claude-opus-4-7",
+            model=args.modelo,
             max_tokens=16000,
-            system=SISTEMA,
+            system=sistema,
             thinking={"type": "adaptive"},
             output_config={"effort": "high"},
             tools=TOOLS,
             messages=mensajes,
         )
 
-        # Imprime lo generado en esta iteración
         for bloque in respuesta.content:
             if bloque.type == "text":
-                print(bloque.text)
+                print(bloque.text, file=sys.stderr)
+                salida_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
-                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
+                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]",
+                    file=sys.stderr,
                 )
             elif bloque.type == "server_tool_use":
                 consulta = bloque.input.get("query", bloque.input)
-                print(f"\n[web_search: {consulta}]")
+                print(f"\n[web_search: {consulta}]", file=sys.stderr)
 
-        # Gate de salida
         if respuesta.stop_reason == "end_turn":
             print(
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
+                f"out={respuesta.usage.output_tokens}]",
+                file=sys.stderr,
             )
+            texto_final = "\n".join(salida_final)
+            if args.salida:
+                with open(args.salida, "w", encoding="utf-8") as fh:
+                    fh.write(texto_final)
+                print(f"[resultado guardado en {args.salida}]", file=sys.stderr)
+            else:
+                print(texto_final)
             return
 
-        # pause_turn: solo re-enviar sin añadir user message
         if respuesta.stop_reason == "pause_turn":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             continue
 
-        # tool_use: ejecutar herramientas client-side y devolver resultados
         if respuesta.stop_reason == "tool_use":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             resultados = []
@@ -254,11 +316,62 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 mensajes.append({"role": "user", "content": resultados})
             continue
 
-        # stop_reason inesperado
-        print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]")
+        print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]",
+              file=sys.stderr)
         return
 
-    print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
+    print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]",
+          file=sys.stderr)
+
+
+def parsear_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Agente de viajes familiar para Sudamérica. Busca ofertas "
+            "vigentes en Falabella y competidores con web_search + Firecrawl."
+        )
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="?",
+        default=None,
+        help="Pregunta libre. Si se omite, se arma desde los flags.",
+    )
+    parser.add_argument(
+        "--destino",
+        help="Restringe el destino, p.ej. 'Brasil', 'Bariloche', 'Río de Janeiro'.",
+    )
+    parser.add_argument(
+        "--mes",
+        help="Preferencia de mes/fecha de salida, p.ej. 'julio 2026' o 'vacaciones de invierno'.",
+    )
+    parser.add_argument(
+        "--presupuesto",
+        type=int,
+        help="Tope máximo total familia de 4 en CLP, p.ej. 2500000.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Pide al modelo que devuelva el TOP 3 como JSON estructurado.",
+    )
+    parser.add_argument(
+        "--salida",
+        help="Ruta de archivo donde guardar el resultado final (además del log).",
+    )
+    parser.add_argument(
+        "--modelo",
+        default="claude-opus-4-7",
+        help="Modelo Claude a usar (default: claude-opus-4-7).",
+    )
+    parser.add_argument(
+        "--max-iteraciones",
+        type=int,
+        default=15,
+        dest="max_iteraciones",
+        help="Tope de iteraciones del bucle agéntico (default: 15).",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
@@ -274,5 +387,5 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    args = parsear_args()
+    buscar_paquetes(args)
