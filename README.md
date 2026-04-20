@@ -38,6 +38,13 @@ python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
 
+## Salida
+
+Al terminar, el agente escribe el texto final (TOP 3) en `propuesta_viaje.md`
+además de imprimirlo en stdout. Ya incluimos una propuesta base pre-generada
+(Iguazú / Río / Buenos Aires, ventana jun–oct 2026) en ese archivo para revisar
+sin gastar tokens.
+
 ## Ajustes
 
 - **Ciudad origen / perfil familiar**: editar `PERFIL_FAMILIA` en `agente_viajes.py`.
