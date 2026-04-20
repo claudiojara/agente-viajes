@@ -2,9 +2,10 @@
 Agente de Viajes — Sudamérica para familias.
 
 Combina:
-- Claude (claude-opus-4-7) con pensamiento adaptativo.
+- Claude (claude-opus-4-7) con pensamiento adaptativo y effort xhigh.
 - web_search de Anthropic (descubrimiento de ofertas).
 - Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- Prompt caching sobre el system prompt congelado.
 
 Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
 TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
@@ -35,8 +36,11 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+# SISTEMA está congelado: sin fechas interpoladas ni nada dinámico.
+# La fecha de hoy viaja como primer mensaje de usuario para no invalidar
+# el prompt caching (ver shared/prompt-caching.md — silent invalidators).
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas.
 
 {PERFIL_FAMILIA}
 
@@ -180,18 +184,29 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
 
+    hoy = datetime.now().strftime("%Y-%m-%d")
     prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
-        "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
+        f"Hoy es {hoy}. Busca las mejores ofertas VIGENTES de paquetes "
+        "turísticos de ~4 días desde Chile (Santiago) a destinos de Brasil y "
+        "Argentina para una familia de 2 adultos + niño de 9 + niña de 14. "
+        "Prioriza Falabella Viajes y competidores directos. Usa firecrawl_scrape "
+        "para leer las páginas de ofertas concretas y extraer precio real. "
+        "Propón fechas concretas en los próximos 2-6 meses y entrega un TOP 3 "
+        "con URLs reales y precios totales familia de 4."
     )
 
     mensajes: list[dict[str, Any]] = [
         {"role": "user", "content": pregunta_usuario or prompt_default}
+    ]
+
+    # System como bloque cacheable: el prefix (tools + system) se reutiliza
+    # entre iteraciones del loop agéntico, bajando costo ~90% en lecturas.
+    system_blocks = [
+        {
+            "type": "text",
+            "text": SISTEMA,
+            "cache_control": {"type": "ephemeral"},
+        }
     ]
 
     iteracion = 0
@@ -204,9 +219,9 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=system_blocks,
             thinking={"type": "adaptive"},
-            output_config={"effort": "high"},
+            output_config={"effort": "xhigh"},
             tools=TOOLS,
             messages=mensajes,
         )
@@ -225,9 +240,12 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
+            uso = respuesta.usage
             print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
+                f"\n[fin — tokens in={uso.input_tokens} "
+                f"out={uso.output_tokens} "
+                f"cache_read={getattr(uso, 'cache_read_input_tokens', 0)} "
+                f"cache_write={getattr(uso, 'cache_creation_input_tokens', 0)}]"
             )
             return
 
