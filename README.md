@@ -19,7 +19,9 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ```bash
 pip install -r requirements.txt
+cp .env.example .env   # y rellena las claves
 export ANTHROPIC_API_KEY="sk-ant-..."
+export FIRECRAWL_API_KEY="fc-..."   # opcional pero recomendada
 ```
 
 ## Uso
@@ -37,6 +39,17 @@ python agente_viajes.py "Busca solo Brasil, salida en julio, presupuesto 2.5M CL
 python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
+
+Con flags para ajustar origen, presupuesto y ventana de fechas:
+
+```bash
+python agente_viajes.py --origen "Argentina (Buenos Aires)" --meses 4
+python agente_viajes.py --presupuesto 3000000 --meses 6
+python agente_viajes.py --salida propuestas/rio-julio.md
+python agente_viajes.py --sin-guardar
+```
+
+La propuesta final se guarda por defecto en `salidas/propuesta-<timestamp>.md`.
 
 ## Ajustes
 

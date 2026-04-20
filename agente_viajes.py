@@ -12,10 +12,12 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -176,23 +178,52 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
+def construir_prompt(
+    origen: str,
+    presupuesto_clp: int | None,
+    meses_ventana: int,
+    pregunta_usuario: str | None,
+) -> str:
+    if pregunta_usuario:
+        return pregunta_usuario
+
+    linea_presupuesto = (
+        f"Presupuesto objetivo total familia de 4: hasta CLP {presupuesto_clp:,}."
+        if presupuesto_clp
+        else "Sin presupuesto máximo fijado, pero prioriza mejor relación precio/valor."
+    )
+
+    return (
+        f"Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
+        f"desde {origen} a destinos de Brasil y Argentina para una familia de "
+        f"2 adultos + niño de 9 + niña de 14. Prioriza Falabella Viajes y "
+        f"competidores directos. Usa firecrawl_scrape para leer las páginas "
+        f"de ofertas concretas y extraer precio real. Propón fechas concretas "
+        f"en los próximos {meses_ventana} meses y entrega un TOP 3 con URLs "
+        f"reales y precios totales familia de 4. {linea_presupuesto}"
+    )
+
+
+def guardar_salida(texto: str, destino: Path) -> None:
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(texto, encoding="utf-8")
+    print(f"\n[salida guardada en: {destino}]")
+
+
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    origen: str = "Chile (Santiago)",
+    presupuesto_clp: int | None = None,
+    meses_ventana: int = 6,
+    archivo_salida: Path | None = None,
+) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
 
-    prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
-        "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
-        "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
-        "reales y precios totales familia de 4."
-    )
+    prompt = construir_prompt(origen, presupuesto_clp, meses_ventana, pregunta_usuario)
 
-    mensajes: list[dict[str, Any]] = [
-        {"role": "user", "content": pregunta_usuario or prompt_default}
-    ]
+    mensajes: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+    texto_final: list[str] = []
 
     iteracion = 0
     max_iteraciones = 15
@@ -215,6 +246,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +261,14 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if archivo_salida and texto_final:
+                encabezado = (
+                    f"# Propuesta de viaje familiar\n\n"
+                    f"- Generado: {datetime.now().isoformat(timespec='seconds')}\n"
+                    f"- Origen: {origen}\n"
+                    f"- Ventana: próximos {meses_ventana} meses\n\n---\n\n"
+                )
+                guardar_salida(encabezado + "\n\n".join(texto_final), archivo_salida)
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -261,7 +301,50 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Agente de viajes familiar para Sudamérica (Brasil/Argentina).",
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Pregunta o instrucción libre (opcional). Ej: 'solo Brasil en julio'.",
+    )
+    parser.add_argument(
+        "--origen",
+        default="Chile (Santiago)",
+        help="Ciudad/país de origen (default: Chile (Santiago)).",
+    )
+    parser.add_argument(
+        "--presupuesto",
+        type=int,
+        default=None,
+        help="Presupuesto total familia de 4, en CLP (opcional).",
+    )
+    parser.add_argument(
+        "--meses",
+        type=int,
+        default=6,
+        help="Ventana futura de meses a considerar (default: 6).",
+    )
+    parser.add_argument(
+        "--salida",
+        type=Path,
+        default=None,
+        help="Ruta de archivo .md donde guardar la propuesta final "
+        "(default: salidas/propuesta-<timestamp>.md).",
+    )
+    parser.add_argument(
+        "--sin-guardar",
+        action="store_true",
+        help="No guardar el resultado en disco.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = _parse_args()
+
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
         print("  export ANTHROPIC_API_KEY='sk-ant-...'", file=sys.stderr)
@@ -274,5 +357,20 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
+
+    if args.sin_guardar:
+        archivo = None
+    elif args.salida:
+        archivo = args.salida
+    else:
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        archivo = Path("salidas") / f"propuesta-{timestamp}.md"
+
+    buscar_paquetes(
+        pregunta_usuario=pregunta,
+        origen=args.origen,
+        presupuesto_clp=args.presupuesto,
+        meses_ventana=args.meses,
+        archivo_salida=archivo,
+    )
