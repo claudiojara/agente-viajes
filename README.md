@@ -13,7 +13,11 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
   Atrápalo, Turavión, Cocoa, Travel Security) más CVC y portales de reseñas.
 - Devuelve un **TOP 3** con destino, hotel, precio total familia de 4 en CLP/USD,
   qué incluye, URL real y ventana de fechas concreta en los próximos 2-6 meses.
-- Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14.
+- Justifica cada destino con atracciones aptas para el niño de 9 y la niña de 14
+  (p.ej. Beto Carrero World, AquaRio, Parque das Aves, Cerro Catedral, Temaikèn).
+- Incluye tabla comparativa final y clima/temporada esperada en las fechas.
+- Si `FIRECRAWL_API_KEY` no está, usa un **scraper de respaldo** basado en
+  `requests` para seguir leyendo páginas de agencias server-rendered.
 
 ## Setup
 

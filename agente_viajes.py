@@ -33,18 +33,39 @@ Perfil del grupo:
   culturales pero no demasiado "adultas")
 - Salida: Chile (Santiago) como ciudad origen por defecto
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
+
+Anclas de destinos familiares a considerar (no exclusivo):
+- Brasil: Río de Janeiro (Copacabana, Pão de Açúcar, AquaRio), Foz do Iguaçu
+  (Cataratas, Parque das Aves), Camboriú (Beto Carrero World), Salvador, Natal,
+  Florianópolis (playas familiares, dunas).
+- Argentina: Bariloche (Cerro Catedral, chocolate, lago), Mendoza (termas,
+  cabalgatas suaves), Buenos Aires (Temaikèn, Parque de la Costa, La Boca),
+  Puerto Iguazú (lado argentino de las Cataratas), Mar del Plata (Aquarium).
 """
 
+HOY = datetime.now()
+VENTANA_DESDE = HOY.strftime('%Y-%m-%d')
+# Ventana objetivo: próximos 2-6 meses desde hoy
+_mes_hasta = HOY.month + 6
+_anio_hasta = HOY.year + (_mes_hasta - 1) // 12
+_mes_hasta = ((_mes_hasta - 1) % 12) + 1
+VENTANA_HASTA = f"{_anio_hasta}-{_mes_hasta:02d}"
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas. Hoy es {VENTANA_DESDE}.
 
 {PERFIL_FAMILIA}
+
+Ventana de viaje objetivo: entre {VENTANA_DESDE} y fin de {VENTANA_HASTA}.
+Toda fecha propuesta debe caer dentro de ese rango y debe ser un bloque
+concreto de 4 días (3 noches), por ejemplo "del 2026-07-18 al 2026-07-21".
 
 Flujo de trabajo que DEBES seguir:
 
 1. Usa `web_search` para descubrir ofertas vigentes en viajes.falabella.com,
    despegar.cl, atrapalo.cl, turavion.com, cocoa.travel, travelsecurity.cl.
-   Prioriza Falabella Viajes cuando haya resultado real.
+   Prioriza Falabella Viajes cuando haya resultado real. Intenta cubrir al
+   menos 2 países distintos entre los candidatos finales.
 
 2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
    de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
@@ -52,12 +73,19 @@ Flujo de trabajo que DEBES seguir:
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
    - Destino y por qué sirve para niño de 9 y adolescente de 14
-     (obligatorio: 2-3 atracciones específicas aptas para ambos)
+     (obligatorio: 2-3 atracciones específicas aptas para ambos, con el nombre
+     real del parque/lugar, no genéricas)
    - Hotel o alojamiento con nombre real
-   - Precio aproximado total familia de 4 en CLP y USD
-   - Qué incluye y qué NO incluye
+   - Precio aproximado total familia de 4 en CLP y USD (y si la oferta es
+     "desde/por persona", multiplica explícitamente: 2 adultos + 2 menores)
+   - Qué incluye y qué NO incluye (vuelos, traslados, desayuno, seguro, etc.)
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de 4 días dentro del rango objetivo
+   - Temporada/clima esperado en esas fechas (ej. invierno en Bariloche vs
+     verano en Río) para justificar la recomendación
+
+Cierra con una tabla comparativa de las 3 opciones: destino, precio total
+familia, fechas sugeridas, aptitud niño 9 / adolescente 14, fuente.
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
@@ -68,16 +96,62 @@ Formato: Markdown claro, tablas donde ayude, sin emojis.
 FIRECRAWL_BASE = "https://api.firecrawl.dev/v1"
 
 
+def _scrape_fallback(url: str) -> dict[str, Any]:
+    """Scraper de respaldo: requests + regex HTML → texto plano.
+
+    Se usa cuando no hay FIRECRAWL_API_KEY. Menos robusto contra SPAs, pero
+    suficiente para páginas server-rendered de agencias.
+    """
+    import re
+
+    try:
+        resp = requests.get(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (X11; Linux x86_64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0 Safari/537.36"
+                ),
+                "Accept-Language": "es-CL,es;q=0.9",
+            },
+            timeout=30,
+        )
+    except requests.RequestException as exc:
+        return {"error": f"fallo de red: {exc}"}
+
+    if resp.status_code != 200:
+        return {"error": f"HTTP {resp.status_code}"}
+
+    html = resp.text
+    title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    title = title_match.group(1).strip() if title_match else ""
+    # Quita <script>/<style> y colapsa tags → texto
+    html = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.I | re.S)
+    texto = re.sub(r"<[^>]+>", " ", html)
+    texto = re.sub(r"\s+", " ", texto).strip()
+    if len(texto) > 12000:
+        texto = texto[:12000] + " [...truncado...]"
+
+    return {
+        "url": url,
+        "title": title,
+        "markdown": texto,
+        "status": "ok-fallback",
+    }
+
+
 def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
     """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata.
 
     Devuelve un dict con las claves: url, markdown, title, status. Si hay error
     devuelve {"error": "..."} en vez de levantar excepción para que el modelo
-    pueda reaccionar.
+    pueda reaccionar. Sin FIRECRAWL_API_KEY, cae en un scrape básico con
+    `requests` para que el agente no se quede sin fuente de precios.
     """
     api_key = os.getenv("FIRECRAWL_API_KEY")
     if not api_key:
-        return {"error": "FIRECRAWL_API_KEY no configurada"}
+        return _scrape_fallback(url)
 
     try:
         resp = requests.post(
@@ -98,12 +172,14 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
         return {"error": f"fallo de red: {exc}"}
 
     if resp.status_code != 200:
+        # Degrada a scrape propio si Firecrawl falla (créditos agotados, 4xx)
+        fb = _scrape_fallback(url)
+        if "error" not in fb:
+            return fb
         return {"error": f"HTTP {resp.status_code}: {resp.text[:300]}"}
 
     data = resp.json().get("data", {})
     markdown = data.get("markdown", "")
-    # Trunca markdown gigante para no saturar el contexto (Firecrawl a veces
-    # devuelve >50k chars de menús/footer).
     if len(markdown) > 15000:
         markdown = markdown[:15000] + "\n\n[...contenido truncado...]"
 
