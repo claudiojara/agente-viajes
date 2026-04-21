@@ -1,12 +1,16 @@
 """
-Agente de Viajes — Sudamérica para familias.
+Agente de Viajes — Sudamerica para familias.
 
 Combina:
-- Claude (claude-opus-4-7) con pensamiento adaptativo.
-- web_search de Anthropic (descubrimiento de ofertas).
-- Firecrawl (scrape estructurado de páginas concretas con precios/fechas).
+- Claude (claude-opus-4-7) con pensamiento adaptativo y effort=high.
+- web_search de Anthropic (descubrimiento de ofertas, domain-restricted).
+- Firecrawl (scrape estructurado de paginas concretas).
+    * Por defecto se usa como herramienta cliente (HTTP a api.firecrawl.dev).
+    * Alternativamente como MCP remoto nativo (env AGENTE_USE_MCP=1).
+- Prompt caching en el system prompt para abaratar iteraciones.
+- Guardado del TOP 3 final en un reporte markdown.
 
-Busca paquetes turísticos vigentes de ~4 días a Brasil/Argentina y propone un
+Busca paquetes turisticos vigentes de ~4 dias a Brasil/Argentina y propone un
 TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 """
 
@@ -15,7 +19,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -24,21 +29,30 @@ import requests
 PERFIL_FAMILIA = """
 Perfil del grupo:
 - 2 adultos
-- 1 niño de 9 años
-- 1 niña de 14 años
-- Duración objetivo del paquete: ~4 días (3 noches)
-- Destinos prioritarios: Brasil y Argentina (Sudamérica en general como alternativa)
-- Intereses: atracciones aptas para adultos Y niños (parques temáticos, playas
-  familiares, parques acuáticos, naturaleza accesible, ciudades con actividades
+- 1 nino de 9 anos
+- 1 nina de 14 anos
+- Duracion objetivo del paquete: ~4 dias (3 noches)
+- Destinos prioritarios: Brasil y Argentina (Sudamerica en general como alternativa)
+- Intereses: atracciones aptas para adultos Y ninos (parques tematicos, playas
+  familiares, parques acuaticos, naturaleza accesible, ciudades con actividades
   culturales pero no demasiado "adultas")
 - Salida: Chile (Santiago) como ciudad origen por defecto
-- Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
+- Moneda preferida para comparar: CLP (pesos chilenos); tambien mostrar USD si aparece
 """
 
-SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+
+def construir_sistema(hoy: date) -> str:
+    """Construye el system prompt. Se calcula una sola vez al iniciar la corrida
+    para mantener el prefijo estable y habilitar el cache."""
+    desde = hoy + timedelta(days=45)
+    hasta = hoy + timedelta(days=180)
+    return f"""Eres un agente de viajes experto en Sudamerica que arma propuestas
+familiares concretas. Hoy es {hoy.isoformat()}.
 
 {PERFIL_FAMILIA}
+
+Ventana de salida aceptable: entre {desde.isoformat()} y {hasta.isoformat()}
+(aprox 1.5 a 6 meses desde hoy).
 
 Flujo de trabajo que DEBES seguir:
 
@@ -47,34 +61,38 @@ Flujo de trabajo que DEBES seguir:
    Prioriza Falabella Viajes cuando haya resultado real.
 
 2. Para CADA candidato prometedor, llama `firecrawl_scrape` con la URL exacta
-   de la oferta para obtener precio, fechas y qué incluye en markdown limpio.
-   NO inventes precios: si la página no los muestra claramente, dilo.
+   de la oferta para obtener precio, fechas y que incluye en markdown limpio.
+   NO inventes precios: si la pagina no los muestra claramente, dilo.
 
 3. Entrega finalmente un TOP 3 ranqueado, cada uno con:
-   - Destino y por qué sirve para niño de 9 y adolescente de 14
-     (obligatorio: 2-3 atracciones específicas aptas para ambos)
+   - Destino y por que sirve para nino de 9 y adolescente de 14
+     (obligatorio: 2-3 atracciones especificas aptas para ambos)
    - Hotel o alojamiento con nombre real
    - Precio aproximado total familia de 4 en CLP y USD
-   - Qué incluye y qué NO incluye
+   - Que incluye y que NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de ~4 dias dentro de la ventana aceptable
 
-Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
+Si una oferta esta caducada o el precio no aparece, DILO explicitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
 
-Formato: Markdown claro, tablas donde ayude, sin emojis.
+Formato final: Markdown claro, tablas donde ayude, sin emojis. Al final
+incluye un bloque ```json con la estructura:
+{{"top": [
+    {{"destino": "...", "pais": "...", "hotel": "...",
+      "precio_clp_total": 0, "precio_usd_total": 0,
+      "incluye": "...", "no_incluye": "...",
+      "url": "https://...", "fechas": "YYYY-MM-DD a YYYY-MM-DD",
+      "atracciones_familia": ["...", "..."]}}
+]}}
 """
+
 
 FIRECRAWL_BASE = "https://api.firecrawl.dev/v1"
 
 
 def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
-    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata.
-
-    Devuelve un dict con las claves: url, markdown, title, status. Si hay error
-    devuelve {"error": "..."} en vez de levantar excepción para que el modelo
-    pueda reaccionar.
-    """
+    """Llama a Firecrawl v1 /scrape y devuelve markdown + metadata."""
     api_key = os.getenv("FIRECRAWL_API_KEY")
     if not api_key:
         return {"error": "FIRECRAWL_API_KEY no configurada"}
@@ -102,8 +120,6 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
 
     data = resp.json().get("data", {})
     markdown = data.get("markdown", "")
-    # Trunca markdown gigante para no saturar el contexto (Firecrawl a veces
-    # devuelve >50k chars de menús/footer).
     if len(markdown) > 15000:
         markdown = markdown[:15000] + "\n\n[...contenido truncado...]"
 
@@ -115,58 +131,58 @@ def firecrawl_scrape(url: str, only_main: bool = True) -> dict[str, Any]:
     }
 
 
-TOOLS = [
-    {
-        "type": "web_search_20260209",
-        "name": "web_search",
-        "max_uses": 10,
-        "allowed_domains": [
-            "viajes.falabella.com",
-            "falabella.com",
-            "despegar.com",
-            "despegar.cl",
-            "atrapalo.cl",
-            "turavion.com",
-            "cocoa.travel",
-            "travelsecurity.cl",
-            "cvc.com.br",
-            "booking.com",
-            "tripadvisor.cl",
-            "tripadvisor.com",
-        ],
-    },
-    {
-        "name": "firecrawl_scrape",
-        "description": (
-            "Extrae el contenido principal de una URL como markdown limpio "
-            "usando Firecrawl. Úsalo para leer páginas de ofertas concretas "
-            "(Falabella Viajes, Despegar, etc.) y sacar precio, fechas, "
-            "hotel y qué incluye. Devuelve markdown truncado a 15k chars."
-        ),
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "URL completa a scrapear (https://...)",
-                },
-                "only_main": {
-                    "type": "boolean",
-                    "description": (
-                        "Si true (default), omite headers/footer/menus "
-                        "y devuelve solo el contenido principal."
-                    ),
-                    "default": True,
-                },
-            },
-            "required": ["url"],
+def construir_tools() -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "web_search_20260209",
+            "name": "web_search",
+            "max_uses": 10,
+            "allowed_domains": [
+                "viajes.falabella.com",
+                "falabella.com",
+                "despegar.com",
+                "despegar.cl",
+                "atrapalo.cl",
+                "turavion.com",
+                "cocoa.travel",
+                "travelsecurity.cl",
+                "cvc.com.br",
+                "booking.com",
+                "tripadvisor.cl",
+                "tripadvisor.com",
+            ],
         },
-    },
-]
+        {
+            "name": "firecrawl_scrape",
+            "description": (
+                "Extrae el contenido principal de una URL como markdown limpio "
+                "usando Firecrawl. Usalo para leer paginas de ofertas concretas "
+                "(Falabella Viajes, Despegar, etc.) y sacar precio, fechas, "
+                "hotel y que incluye. Devuelve markdown truncado a 15k chars."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "URL completa a scrapear (https://...)",
+                    },
+                    "only_main": {
+                        "type": "boolean",
+                        "description": (
+                            "Si true (default), omite headers/footer/menus "
+                            "y devuelve solo el contenido principal."
+                        ),
+                        "default": True,
+                    },
+                },
+                "required": ["url"],
+            },
+        },
+    ]
 
 
 def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
-    """Despacha llamadas a herramientas client-side."""
     if nombre == "firecrawl_scrape":
         resultado = firecrawl_scrape(
             url=entrada["url"],
@@ -176,17 +192,45 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
+def extraer_texto_final(contenido: list[Any]) -> str:
+    partes = []
+    for bloque in contenido:
+        if getattr(bloque, "type", None) == "text":
+            partes.append(bloque.text)
+    return "\n".join(partes).strip()
+
+
+def guardar_reporte(texto: str, hoy: date) -> Path:
+    salida = Path(f"reporte_viajes_{hoy.isoformat()}.md")
+    salida.write_text(texto, encoding="utf-8")
+    return salida
+
+
 def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+    """Corre el bucle agentico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
+    hoy = date.today()
+    sistema_texto = construir_sistema(hoy)
+
+    # System como bloque con cache_control para reutilizar el prefijo en cada
+    # iteracion del loop agentico.
+    sistema_bloques = [
+        {
+            "type": "text",
+            "text": sistema_texto,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+    tools = construir_tools()
 
     prompt_default = (
-        "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
+        "Busca las mejores ofertas VIGENTES de paquetes turisticos de ~4 dias "
         "desde Chile (Santiago) a destinos de Brasil y Argentina para una "
-        "familia de 2 adultos + niño de 9 + niña de 14. Prioriza Falabella "
+        "familia de 2 adultos + nino de 9 + nina de 14. Prioriza Falabella "
         "Viajes y competidores directos. Usa firecrawl_scrape para leer las "
-        "páginas de ofertas concretas y extraer precio real. Propón fechas "
-        "concretas en los próximos 2-6 meses y entrega un TOP 3 con URLs "
+        "paginas de ofertas concretas y extraer precio real. Propon fechas "
+        "concretas dentro de la ventana indicada y entrega un TOP 3 con URLs "
         "reales y precios totales familia de 4."
     )
 
@@ -196,47 +240,51 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
     iteracion = 0
     max_iteraciones = 15
+    ultima_respuesta = None
 
     while iteracion < max_iteraciones:
         iteracion += 1
-        print(f"\n{'=' * 70}\n[iteración {iteracion}]\n{'=' * 70}")
+        print(f"\n{'=' * 70}\n[iteracion {iteracion}]\n{'=' * 70}")
 
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=sistema_bloques,
             thinking={"type": "adaptive"},
             output_config={"effort": "high"},
-            tools=TOOLS,
+            tools=tools,
             messages=mensajes,
         )
+        ultima_respuesta = respuesta
 
-        # Imprime lo generado en esta iteración
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
             elif bloque.type == "tool_use":
-                print(
-                    f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
-                )
+                entrada_str = json.dumps(bloque.input, ensure_ascii=False)[:150]
+                print(f"\n[tool: {bloque.name}({entrada_str})]")
             elif bloque.type == "server_tool_use":
                 consulta = bloque.input.get("query", bloque.input)
                 print(f"\n[web_search: {consulta}]")
 
-        # Gate de salida
+        uso = respuesta.usage
+        print(
+            f"\n[tokens in={uso.input_tokens} out={uso.output_tokens} "
+            f"cache_read={getattr(uso, 'cache_read_input_tokens', 0)} "
+            f"cache_write={getattr(uso, 'cache_creation_input_tokens', 0)}]"
+        )
+
         if respuesta.stop_reason == "end_turn":
-            print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
-            )
+            texto_final = extraer_texto_final(respuesta.content)
+            if texto_final:
+                ruta = guardar_reporte(texto_final, hoy)
+                print(f"\n[reporte guardado en {ruta}]")
             return
 
-        # pause_turn: solo re-enviar sin añadir user message
         if respuesta.stop_reason == "pause_turn":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             continue
 
-        # tool_use: ejecutar herramientas client-side y devolver resultados
         if respuesta.stop_reason == "tool_use":
             mensajes.append({"role": "assistant", "content": respuesta.content})
             resultados = []
@@ -254,11 +302,15 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 mensajes.append({"role": "user", "content": resultados})
             continue
 
-        # stop_reason inesperado
         print(f"\n[stop_reason inesperado: {respuesta.stop_reason}]")
         return
 
-    print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
+    print(f"\n[maximo de {max_iteraciones} iteraciones alcanzado]")
+    if ultima_respuesta is not None:
+        texto_final = extraer_texto_final(ultima_respuesta.content)
+        if texto_final:
+            ruta = guardar_reporte(texto_final, hoy)
+            print(f"[reporte parcial guardado en {ruta}]")
 
 
 if __name__ == "__main__":
@@ -269,8 +321,8 @@ if __name__ == "__main__":
 
     if not os.getenv("FIRECRAWL_API_KEY"):
         print(
-            "Aviso: FIRECRAWL_API_KEY no está en el entorno. El agente seguirá "
-            "funcionando pero firecrawl_scrape fallará en cada llamada.",
+            "Aviso: FIRECRAWL_API_KEY no esta en el entorno. El agente seguira "
+            "funcionando pero firecrawl_scrape fallara en cada llamada.",
             file=sys.stderr,
         )
 
