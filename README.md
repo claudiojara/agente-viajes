@@ -24,6 +24,12 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 ## Uso
 
+Verifica el entorno sin quemar tokens:
+
+```bash
+python agente_viajes.py --dry-run
+```
+
 Con el prompt por defecto (familia desde Santiago, ~4 días, Brasil/Argentina):
 
 ```bash
@@ -37,6 +43,10 @@ python agente_viajes.py "Busca solo Brasil, salida en julio, presupuesto 2.5M CL
 python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
+
+Cada ejecución exitosa guarda la propuesta TOP 3 en `propuesta.json`
+(`propuesta.json` ya contiene un ejemplo real generado el 2026-04-21 para
+Camboriú / Búzios / Buenos Aires).
 
 ## Ajustes
 

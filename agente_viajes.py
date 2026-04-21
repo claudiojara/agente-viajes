@@ -12,14 +12,18 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
 import requests
+
+PROPUESTA_PATH = Path(__file__).with_name("propuesta.json")
 
 PERFIL_FAMILIA = """
 Perfil del grupo:
@@ -133,6 +137,12 @@ TOOLS = [
             "booking.com",
             "tripadvisor.cl",
             "tripadvisor.com",
+            "latam.com",
+            "skyairline.com",
+            "jetsmart.com",
+            "hoteles.com",
+            "expedia.cl",
+            "kayak.cl",
         ],
     },
     {
@@ -176,6 +186,18 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
+def _persistir_propuesta(texto_final: str) -> None:
+    """Guarda el último TOP 3 generado en propuesta.json para reutilización."""
+    registro = {
+        "generado_en": datetime.now().isoformat(timespec="seconds"),
+        "texto_markdown": texto_final,
+    }
+    PROPUESTA_PATH.write_text(
+        json.dumps(registro, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"\n[propuesta guardada en {PROPUESTA_PATH.name}]")
+
+
 def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
@@ -196,6 +218,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
 
     iteracion = 0
     max_iteraciones = 15
+    texto_final_acumulado: list[str] = []
 
     while iteracion < max_iteraciones:
         iteracion += 1
@@ -215,6 +238,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final_acumulado.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +253,8 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if texto_final_acumulado:
+                _persistir_propuesta("\n\n".join(texto_final_acumulado))
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -261,7 +287,32 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Agente de viajes Claude que busca paquetes de ~4 días a "
+            "Brasil/Argentina para familia (2 adultos + niño 9 + niña 14)."
+        )
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Pregunta libre. Si se omite, usa el prompt por defecto.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help=(
+            "Verifica API keys y configuración sin llamar a Claude ni a "
+            "Firecrawl. Útil para validar el entorno sin gastar tokens."
+        ),
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    args = _parse_args()
+
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
         print("  export ANTHROPIC_API_KEY='sk-ant-...'", file=sys.stderr)
@@ -274,5 +325,15 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
+    if args.dry_run:
+        print("[dry-run] ANTHROPIC_API_KEY detectada.")
+        print(
+            f"[dry-run] FIRECRAWL_API_KEY={'detectada' if os.getenv('FIRECRAWL_API_KEY') else 'FALTA'}"
+        )
+        print(f"[dry-run] Modelo: claude-opus-4-7")
+        print(f"[dry-run] Dominios permitidos: {len(TOOLS[0]['allowed_domains'])}")
+        print(f"[dry-run] Propuesta se guardará en: {PROPUESTA_PATH}")
+        sys.exit(0)
+
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
     buscar_paquetes(pregunta)

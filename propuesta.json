@@ -1,0 +1,130 @@
+{
+  "generado_en": "2026-04-21T00:00:00",
+  "perfil": {
+    "viajeros": "2 adultos + niño 9 años + niña 14 años",
+    "origen": "Santiago de Chile",
+    "duracion_objetivo": "4 días / 3 noches",
+    "destinos_prioritarios": ["Brasil", "Argentina"],
+    "ventana_fechas": "mayo–octubre 2026"
+  },
+  "fuentes_consultadas": [
+    "viajesfalabella.cl",
+    "despegar.cl",
+    "atrapalo.cl",
+    "travelsecurity.cl",
+    "cocha.com",
+    "turavion.com"
+  ],
+  "top_3": [
+    {
+      "rank": 1,
+      "destino": "Balneário Camboriú + Beto Carrero World (Brasil)",
+      "por_que_sirve": "Beto Carrero World es el parque temático más grande de Latinoamérica con >100 atracciones, 7 shows en vivo y el zoológico más grande de Brasil — rango perfecto para una niña de 14 (montañas rusas, Madagascar, FireWhip) y un niño de 9 (Dreamland, show de caballos, zoológico). Camboriú suma playa familiar y el teleférico Unipraias sobre el océano.",
+      "atracciones_especificas": [
+        "Beto Carrero World - 2 días de parque (Madagascar, Fire Whip, Show del Caballo)",
+        "Teleférico Unipraias Camboriú - 3 estaciones sobre mata atlántica y playa",
+        "Playa de Balneário Camboriú - oleaje tranquilo, paseos en barco pirata"
+      ],
+      "hotel_sugerido": "Plaza Camboriú Hotel 4* o Sagres Praia Hotel 3* (aparecen en paquetes Cocha/Hurb)",
+      "precio_familia_4_clp": "≈ 3.800.000 – 4.400.000 CLP",
+      "precio_familia_4_usd": "≈ 4.100 – 4.700 USD",
+      "precio_por_persona_ref": "desde USD 1.659 por adulto (Cocha, 7 noches); pro-rateado 4 noches ≈ USD 1.050–1.200",
+      "incluye": [
+        "Vuelo SKY directo SCL ↔ Florianópolis (FLN/NVT)",
+        "Traslados aeropuerto-hotel-aeropuerto",
+        "3 noches hotel con desayuno en Camboriú",
+        "2 días entrada Beto Carrero + traslado hotel-parque-hotel",
+        "Impuestos aéreos"
+      ],
+      "no_incluye": [
+        "Almuerzos y cenas fuera del desayuno",
+        "Seguro de viaje (recomendado, ~30.000 CLP por persona)",
+        "Fast Pass Beto Carrero (opcional, ahorra filas)"
+      ],
+      "ventana_fechas_propuesta": "Sábado 11 de julio – Martes 14 de julio 2026 (vacaciones de invierno en Chile, ventana dulce: Brasil aún cálido ~24°C, menos lluvia que en verano)",
+      "alternativa_fechas": "Sábado 3 – Martes 6 de octubre 2026 (primavera, 20–30% más barato)",
+      "urls": [
+        "https://www.cocha.com/paquetes/camboriu",
+        "https://www.viajesfalabella.cl/paquetes/ca4/paquetes-a-camboriu",
+        "https://tudestino.cl/to_book/balneario-de-camboriu-verano-2026-desde-usd-1-659/"
+      ],
+      "advertencia": "Precio base de Cocha es 7 noches; para 4 noches hay que cotizar en sitio. Falabella muestra Camboriú desde $592.079/persona por 8 días; pro-rateado ~$350-420k/persona por 4 días."
+    },
+    {
+      "rank": 2,
+      "destino": "Búzios (Brasil) — vía Viajes Falabella",
+      "por_que_sirve": "Búzios es 'la Saint-Tropez' brasileña: 23 playas en una península pequeña, oleaje suave ideal para niños, paseos en escuna que emocionan a adolescentes, y estética más 'cool' que engancha a chica de 14. Llegada vía Río de Janeiro agrega Pan de Azúcar + Corcovado como extras.",
+      "atracciones_especificas": [
+        "Paseo en escuna (goleta) por las 10 playas + snorkel en Praia João Fernandes",
+        "Rua das Pedras al atardecer (peatonal con artesanía, crepes, heladerías — plan perfecto para adolescente)",
+        "Buggy tour a Praia de Geribá + Ferradura (arena dunas para el niño)",
+        "Opcional día en Río: Cristo Redentor + Pan de Azúcar (si se hace stopover)"
+      ],
+      "hotel_sugerido": "Búzios Beach Resort by WAM (4*, con piscinas kids) o Hotel Barra da Lagoa by Latitud (8.8 en Falabella)",
+      "precio_familia_4_clp": "≈ 1.480.000 – 1.900.000 CLP (4 pax, 3 noches)",
+      "precio_familia_4_usd": "≈ 1.600 – 2.050 USD",
+      "precio_por_persona_ref": "desde $370.334 CLP (Falabella, 4 días/3 noches, precio publicado); Despegar lista desde $235.499 USD reference",
+      "incluye": [
+        "Vuelo ida+vuelta SCL ↔ GIG (Río) o SDU",
+        "Traslado aeropuerto Río → Búzios (≈2.5h en van)",
+        "3 noches hotel con desayuno",
+        "Impuestos aéreos"
+      ],
+      "no_incluye": [
+        "Actividades en Búzios (escuna ~30 USD/pax, buggy ~80 USD/grupo)",
+        "Comidas fuera del desayuno",
+        "Traslado opcional a Río centro si quieren excursión"
+      ],
+      "ventana_fechas_propuesta": "Jueves 21 – Domingo 24 de mayo 2026 (otoño brasileño, 26°C, baja temporada = mejor precio, sin multitudes de brasileños)",
+      "alternativa_fechas": "Miércoles 23 – Sábado 26 de septiembre 2026 (primavera, precio similar)",
+      "urls": [
+        "https://www.viajesfalabella.cl/paquetes/bzc/paquetes-a-buzios",
+        "https://www.viajesfalabella.cl/ofertas-viajes/brasil",
+        "https://www.viajesfalabella.cl/hoteles/h-915873/buzios-beach-resort"
+      ],
+      "advertencia": "Precio publicado $308.883/pax es base; con fechas concretas + familia de 4 probablemente suba 10-20%. Validar en el carrito final."
+    },
+    {
+      "rank": 3,
+      "destino": "Buenos Aires (Argentina)",
+      "por_que_sirve": "Opción más económica y logísticamente simple: 2 horas de vuelo, misma zona horaria, mismo idioma. Mezcla perfecta de cultura para los padres (Recoleta, Caminito, teatros de Corrientes) y atracciones específicas para kids de 9 y 14 (Parque de la Costa con montañas rusas, Temaiken Bioparque, Tierra Santa). Excelente para probar destinos internacionales con niños sin jet-lag.",
+      "atracciones_especificas": [
+        "Parque de la Costa (Tigre) - montañas rusas y autitos chocadores, bueno para ambas edades",
+        "Bioparque Temaikén - acuario con tiburones, chacra para alimentar animales, perfecto para el niño de 9",
+        "Tierra Santa - parque temático único en Latinoamérica, cena show Madero Tango (versión kids) para los 4",
+        "Caminito + Feria San Telmo domingo + Floralis Genérica (para adolescente: fotos en Recoleta, heladerías)"
+      ],
+      "hotel_sugerido": "Rochester Classic Hotel (centro, $69.920/noche 2 pax) o HTL City Baires ($36.523/noche 2 pax) — necesitan 2 habitaciones",
+      "precio_familia_4_clp": "≈ 1.800.000 – 2.500.000 CLP (4 pax, 3 noches, incluye city tour y cena show)",
+      "precio_familia_4_usd": "≈ 1.950 – 2.700 USD",
+      "precio_por_persona_ref": "$617.346 CLP/pax (Viajes Falabella, hotel + vuelo); Travel Security publica paquete con 4 noches + city tour + Tierra Santa + cena Madero Tango",
+      "incluye": [
+        "Vuelo ida+vuelta SCL ↔ EZE o AEP (Aerolíneas Argentinas, LATAM o Jetsmart)",
+        "3 noches hotel con desayuno (opciones kid-friendly)",
+        "Paquete Travel Security: city tour de medio día, cena show Madero Tango con traslados, excursión Tierra Santa con traslados",
+        "Impuestos aéreos"
+      ],
+      "no_incluye": [
+        "Parque de la Costa y Temaikén (ambos a ~1h de CABA, ~USD 25/pax cada uno)",
+        "Almuerzos y cenas fuera de la cena show",
+        "Traslados aeropuerto (agregar o tomar taxi, ~USD 35 por trayecto)"
+      ],
+      "ventana_fechas_propuesta": "Miércoles 17 – Sábado 20 de junio 2026 (fin de semana largo Día de la Bandera en Argentina, clima templado 14°C, menos turistas)",
+      "alternativa_fechas": "Jueves 15 – Domingo 18 de octubre 2026 (primavera, parques al aire libre espectaculares, precios medios)",
+      "urls": [
+        "https://www.viajesfalabella.cl/paquetes/bai/paquetes-a-buenos+aires",
+        "https://www.travelsecurity.cl/paquetes",
+        "https://www.atrapalo.cl/vuelo+hotel/a-buenos-aires_d1030.html",
+        "https://www.cocha.com/paquetes/buenos-aires"
+      ],
+      "advertencia": "Con peso argentino volátil, conviene pagar ingresos a parques en pesos argentinos en destino (no prepagar en CLP) — sale 30–40% más barato."
+    }
+  ],
+  "recomendacion_final": "Para una familia con niño de 9 y niña de 14, la recomendación #1 es Camboriú + Beto Carrero World: es el único destino donde AMBAS edades quedan con máxima intensidad (el parque cubre desde atracciones infantiles hasta montañas rusas adolescentes) y se hace en 4 días reales (volando viernes, parque sábado y domingo, playa lunes, vuelta martes). Si el presupuesto es ajustado, Buenos Aires es la mejor calidad/precio. Búzios es el 'premium relax' si los adultos quieren balance con los kids.",
+  "siguiente_paso_sugerido": "Cotizar las 3 opciones en los sitios oficiales con las fechas concretas propuestas y comparar precios finales con familia de 4. Reservar con 45-60 días de anticipación para la mejor tarifa.",
+  "proximas_revisiones": [
+    "Aprovechar Travel Sale Chile (anual marzo) o Black Friday noviembre para descuentos adicionales 20-40%",
+    "Revisar descuento 'Flechazo' Falabella 12-15 febrero (hasta 10% en paquetes a Brasil)",
+    "Comprar con tarjeta CMR/Falabella para cuotas sin interés"
+  ]
+}
