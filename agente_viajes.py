@@ -15,7 +15,8 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -35,8 +36,13 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+HOY = date.today()
+VENTANA_INICIO = (HOY + timedelta(days=60)).strftime("%Y-%m-%d")
+VENTANA_FIN = (HOY + timedelta(days=180)).strftime("%Y-%m-%d")
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
-familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
+familiares concretas. Hoy es {HOY.strftime('%Y-%m-%d')}. Ventana de búsqueda de
+fechas: entre {VENTANA_INICIO} y {VENTANA_FIN} (próximos 2-6 meses).
 
 {PERFIL_FAMILIA}
 
@@ -57,7 +63,7 @@ Flujo de trabajo que DEBES seguir:
    - Precio aproximado total familia de 4 en CLP y USD
    - Qué incluye y qué NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de ~4 días dentro de {VENTANA_INICIO} a {VENTANA_FIN}
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
@@ -176,6 +182,21 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
+def guardar_reporte(texto: str, pregunta: str) -> Path:
+    """Escribe el reporte final a reportes/YYYYMMDD_HHMMSS.md y devuelve la ruta."""
+    carpeta = Path("reportes")
+    carpeta.mkdir(exist_ok=True)
+    nombre = datetime.now().strftime("%Y%m%d_%H%M%S") + ".md"
+    ruta = carpeta / nombre
+    encabezado = (
+        f"# Reporte de ofertas familiares — {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
+        f"**Pregunta:** {pregunta}\n\n"
+        "---\n\n"
+    )
+    ruta.write_text(encabezado + texto, encoding="utf-8")
+    return ruta
+
+
 def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
     cliente = anthropic.Anthropic()
@@ -190,9 +211,9 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         "reales y precios totales familia de 4."
     )
 
-    mensajes: list[dict[str, Any]] = [
-        {"role": "user", "content": pregunta_usuario or prompt_default}
-    ]
+    pregunta = pregunta_usuario or prompt_default
+    mensajes: list[dict[str, Any]] = [{"role": "user", "content": pregunta}]
+    textos_asistente: list[str] = []
 
     iteracion = 0
     max_iteraciones = 15
@@ -204,7 +225,13 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         respuesta = cliente.messages.create(
             model="claude-opus-4-7",
             max_tokens=16000,
-            system=SISTEMA,
+            system=[
+                {
+                    "type": "text",
+                    "text": SISTEMA,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
             thinking={"type": "adaptive"},
             output_config={"effort": "high"},
             tools=TOOLS,
@@ -215,6 +242,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                textos_asistente.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -223,12 +251,21 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 consulta = bloque.input.get("query", bloque.input)
                 print(f"\n[web_search: {consulta}]")
 
+        # Reporte de caché: útil para verificar que el prefijo se está reutilizando
+        uso = respuesta.usage
+        cache_read = getattr(uso, "cache_read_input_tokens", 0) or 0
+        cache_write = getattr(uso, "cache_creation_input_tokens", 0) or 0
+        print(
+            f"\n[tokens — in={uso.input_tokens} out={uso.output_tokens} "
+            f"cache_read={cache_read} cache_write={cache_write}]"
+        )
+
         # Gate de salida
         if respuesta.stop_reason == "end_turn":
-            print(
-                f"\n[fin — tokens in={respuesta.usage.input_tokens} "
-                f"out={respuesta.usage.output_tokens}]"
-            )
+            reporte = "\n\n".join(textos_asistente).strip()
+            if reporte:
+                ruta = guardar_reporte(reporte, pregunta)
+                print(f"\n[reporte guardado en {ruta}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
