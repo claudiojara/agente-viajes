@@ -35,10 +35,25 @@ Perfil del grupo:
 - Moneda preferida para comparar: CLP (pesos chilenos); también mostrar USD si aparece
 """
 
+CALENDARIO_CHILE = """
+Feriados y ventanas útiles en Chile para armar fines de semana largos
+(aprovechar salidas con viernes/lunes pegados al feriado):
+- 21 de mayo (Glorias Navales) — jueves en 2026, permite escapada 21-25 mayo.
+- 29 de junio (San Pedro y San Pablo) — lunes en 2026, fin de semana largo 27-30 jun.
+- 16 de julio (Virgen del Carmen) — jueves; vacaciones de invierno escolares
+  en Chile aprox. 13-24 julio (ventana ideal para nieve en Bariloche).
+- 15 de agosto (Asunción de la Virgen) — sábado en 2026.
+- 18-19 septiembre (Fiestas Patrias) — viernes y sábado; típicamente se arman
+  escapadas 17-21 septiembre.
+- 12 de octubre (Encuentro de Dos Mundos) — lunes; fin de semana largo 10-13.
+"""
+
 SISTEMA = f"""Eres un agente de viajes experto en Sudamérica que arma propuestas
 familiares concretas. Hoy es {datetime.now().strftime('%Y-%m-%d')}.
 
 {PERFIL_FAMILIA}
+
+{CALENDARIO_CHILE}
 
 Flujo de trabajo que DEBES seguir:
 
@@ -57,7 +72,8 @@ Flujo de trabajo que DEBES seguir:
    - Precio aproximado total familia de 4 en CLP y USD
    - Qué incluye y qué NO incluye
    - URL real (obligatorio)
-   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses
+   - Ventana de fechas concreta de ~4 días en los próximos 2-6 meses,
+     idealmente calzada con un feriado chileno para maximizar días útiles.
 
 Si una oferta está caducada o el precio no aparece, DILO explícitamente en vez
 de inventar. Mejor 2 opciones reales que 5 ficticias.
@@ -119,10 +135,12 @@ TOOLS = [
     {
         "type": "web_search_20260209",
         "name": "web_search",
-        "max_uses": 10,
+        "max_uses": 12,
         "allowed_domains": [
+            "viajesfalabella.cl",
             "viajes.falabella.com",
             "falabella.com",
+            "cocha.com",
             "despegar.com",
             "despegar.cl",
             "atrapalo.cl",
