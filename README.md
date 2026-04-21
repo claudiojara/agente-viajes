@@ -19,8 +19,15 @@ una niña de 14. Prioriza **Falabella Viajes** y competidores directos.
 
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY="sk-ant-..."
+cp .env.example .env        # rellenar con tus claves reales
+set -a && source .env && set +a
 ```
+
+Necesitas:
+- `ANTHROPIC_API_KEY` — https://console.anthropic.com
+- `FIRECRAWL_API_KEY` — https://www.firecrawl.dev (plan free alcanza). Firecrawl
+  sortea los `403` anti-bot que devuelven Falabella, Despegar y Atrápalo ante
+  un `requests.get` crudo.
 
 ## Uso
 
@@ -37,6 +44,18 @@ python agente_viajes.py "Busca solo Brasil, salida en julio, presupuesto 2.5M CL
 python agente_viajes.py "Comparar Bariloche vs Buenos Aires vs Río, 4 días"
 python agente_viajes.py "Solo paquetes all-inclusive a playas de Brasil"
 ```
+
+Guardando la respuesta final en un archivo:
+
+```bash
+python agente_viajes.py --guardar resultados/top3.md
+```
+
+## Ejemplo de salida
+
+En `resultados/propuesta_familia_2026-04.md` hay un TOP 3 generado a partir de
+búsqueda web real (Río de Janeiro, Búzios, Bariloche) con fechas concretas y
+URLs de Falabella / Cocha / Atrápalo.
 
 ## Ajustes
 

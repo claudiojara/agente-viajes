@@ -12,10 +12,12 @@ TOP 3 con URL real, precio familia de 4 y ventana de fechas concretas.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import anthropic
@@ -176,9 +178,17 @@ def ejecutar_tool(nombre: str, entrada: dict[str, Any]) -> str:
     return json.dumps({"error": f"herramienta desconocida: {nombre}"})
 
 
-def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
-    """Corre el bucle agéntico hasta que Claude entrega el TOP 3."""
+def buscar_paquetes(
+    pregunta_usuario: str | None = None,
+    guardar_en: Path | None = None,
+) -> None:
+    """Corre el bucle agéntico hasta que Claude entrega el TOP 3.
+
+    Si `guardar_en` se indica, persiste en ese archivo el markdown final
+    (concatenado de los bloques `text` de la última respuesta con `end_turn`).
+    """
     cliente = anthropic.Anthropic()
+    texto_final: list[str] = []
 
     prompt_default = (
         "Busca las mejores ofertas VIGENTES de paquetes turísticos de ~4 días "
@@ -215,6 +225,7 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
         for bloque in respuesta.content:
             if bloque.type == "text":
                 print(bloque.text)
+                texto_final.append(bloque.text)
             elif bloque.type == "tool_use":
                 print(
                     f"\n[llamada tool: {bloque.name}({json.dumps(bloque.input, ensure_ascii=False)[:150]})]"
@@ -229,6 +240,10 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
                 f"\n[fin — tokens in={respuesta.usage.input_tokens} "
                 f"out={respuesta.usage.output_tokens}]"
             )
+            if guardar_en is not None:
+                guardar_en.parent.mkdir(parents=True, exist_ok=True)
+                guardar_en.write_text("\n".join(texto_final), encoding="utf-8")
+                print(f"[respuesta guardada en {guardar_en}]")
             return
 
         # pause_turn: solo re-enviar sin añadir user message
@@ -261,6 +276,27 @@ def buscar_paquetes(pregunta_usuario: str | None = None) -> None:
     print(f"\n[máximo de {max_iteraciones} iteraciones alcanzado]")
 
 
+def _parsear_argumentos() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Agente de viajes familiar para Sudamérica. Busca ofertas "
+            "reales en Falabella Viajes y competidores y entrega un TOP 3."
+        )
+    )
+    parser.add_argument(
+        "pregunta",
+        nargs="*",
+        help="Pregunta libre. Si se omite usa el prompt por defecto.",
+    )
+    parser.add_argument(
+        "--guardar",
+        type=Path,
+        metavar="RUTA",
+        help="Guarda la respuesta final en este archivo markdown.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
     if not os.getenv("ANTHROPIC_API_KEY"):
         print("Error: falta ANTHROPIC_API_KEY en el entorno.", file=sys.stderr)
@@ -274,5 +310,6 @@ if __name__ == "__main__":
             file=sys.stderr,
         )
 
-    pregunta = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else None
-    buscar_paquetes(pregunta)
+    args = _parsear_argumentos()
+    pregunta = " ".join(args.pregunta) if args.pregunta else None
+    buscar_paquetes(pregunta, guardar_en=args.guardar)
